@@ -1,0 +1,1044 @@
+import Phaser from 'phaser';
+import {
+  CENTER_X,
+  CENTER_Y,
+  DESPAWN_RADIUS,
+  DIFF_SIZE_HIGH_SPEED,
+  DIFF_SIZE_MED_SPEED,
+  EARTH_MAX_HP,
+  EARTH_RADIUS,
+  GAME_SIZE,
+  KNOCK_ARC_HALF_ANGLE,
+  KNOCK_ARC_THICKNESS,
+  KNOCK_CHARGE_TIME,
+  KNOCK_COOLDOWN,
+  KNOCK_LIFETIME,
+  KNOCK_MAX_ARC_RADIUS,
+  KNOCK_MAX_IMPULSE,
+  KNOCK_MAX_SPEED,
+  KNOCK_MIN_ARC_RADIUS,
+  KNOCK_MIN_IMPULSE,
+  KNOCK_MIN_SPEED,
+  METEOR_SPECS,
+  MeteorSize,
+  PLAYFIELD_RADIUS,
+  SAME_SIZE_ANNIHILATE_SPEED,
+  SHIP_AIM_SPEED,
+  SHIP_MAX_AIM_OFFSET,
+  SHIP_ORBIT_RADIUS,
+  SHIP_ORBIT_SPEED,
+  SPAWN_GRACE_TIME,
+  SPAWN_INITIAL_INTERVAL,
+  SPAWN_MIN_INTERVAL,
+  SPAWN_RADIUS,
+} from './config';
+import { createPlaceholderTextures } from './textures';
+
+interface Meteor {
+  id: number;
+  size: MeteorSize;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  mass: number;
+  rotSpeed: number;
+  graceTimer: number;
+  enteredPlayfield: boolean;
+  sprite: Phaser.GameObjects.Image;
+}
+
+interface KnockShot {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  charge: number;
+  arcRadius: number;
+  age: number;
+  alive: boolean;
+}
+
+interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: number;
+  alpha: number;
+  lineWidth: number;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  color: number;
+  age: number;
+  lifetime: number;
+}
+
+export class GameScene extends Phaser.Scene {
+  private nextEntityId = 1;
+
+  // Entities
+  private earthSprite!: Phaser.GameObjects.Image;
+  private shipSprite!: Phaser.GameObjects.Image;
+  private meteors: Meteor[] = [];
+  private knockShots: KnockShot[] = [];
+  private shockwaves: Shockwave[] = [];
+  private particles: Particle[] = [];
+
+  // Graphics layers
+  private bgGraphics!: Phaser.GameObjects.Graphics;
+  private fxGraphics!: Phaser.GameObjects.Graphics;
+  private overlayGraphics!: Phaser.GameObjects.Graphics;
+
+  // Ship state
+  private orbitAngle = -Math.PI / 2;
+  private aimOffset = 0;
+  private isCharging = false;
+  private chargeAmount = 0;
+  private cooldownTimer = 0;
+
+  // Game state
+  private earthHp = EARTH_MAX_HP;
+  private score = 0;
+  private elapsedTime = 0;
+  private spawnTimer = 1.0;
+  private hitstopTimer = 0;
+  private gameOver = false;
+  private stats = {
+    annihilations: 0,
+    shatters: 0,
+    fractures: 0,
+    merges: 0,
+    deflected: 0,
+  };
+
+  // Input keys
+  private keys!: {
+    a: Phaser.Input.Keyboard.Key;
+    d: Phaser.Input.Keyboard.Key;
+    w: Phaser.Input.Keyboard.Key;
+    s: Phaser.Input.Keyboard.Key;
+    left: Phaser.Input.Keyboard.Key;
+    right: Phaser.Input.Keyboard.Key;
+    space: Phaser.Input.Keyboard.Key;
+    r: Phaser.Input.Keyboard.Key;
+    enter: Phaser.Input.Keyboard.Key;
+  };
+
+  // HUD
+  private scoreText!: Phaser.GameObjects.Text;
+  private hpText!: Phaser.GameObjects.Text;
+  private statusText!: Phaser.GameObjects.Text;
+  private gameOverContainer!: Phaser.GameObjects.Container;
+  private gameOverDetailText!: Phaser.GameObjects.Text;
+
+  constructor() {
+    super('GameScene');
+  }
+
+  create(): void {
+    createPlaceholderTextures(this);
+
+    this.bgGraphics = this.add.graphics();
+    this.drawBackground();
+
+    this.earthSprite = this.add.image(CENTER_X, CENTER_Y, 'earth').setDepth(2);
+    this.shipSprite = this.add.image(CENTER_X, CENTER_Y - SHIP_ORBIT_RADIUS, 'ship').setDepth(4);
+
+    this.fxGraphics = this.add.graphics().setDepth(3);
+    this.overlayGraphics = this.add.graphics().setDepth(5);
+
+    this.setupInput();
+    this.setupHud();
+    this.resetGame();
+  }
+
+  private drawBackground(): void {
+    const g = this.bgGraphics;
+    g.clear();
+    g.fillStyle(0x070b18, 1);
+    g.fillRect(0, 0, GAME_SIZE, GAME_SIZE);
+
+    // Subtle stars (deterministic positions)
+    for (let i = 0; i < 120; i++) {
+      const sx = ((i * 197 + 53) % GAME_SIZE);
+      const sy = ((i * 313 + 97) % GAME_SIZE);
+      const alpha = 0.2 + ((i * 29) % 10) * 0.06;
+      const r = i % 7 === 0 ? 1.8 : 1.0;
+      g.fillStyle(0xcce0ff, alpha);
+      g.fillCircle(sx, sy, r);
+    }
+
+    // Playfield boundary ring
+    g.lineStyle(1, 0x1e335c, 0.65);
+    g.strokeCircle(CENTER_X, CENTER_Y, PLAYFIELD_RADIUS - 4);
+
+    // Spaceship orbit guide ring
+    g.lineStyle(1.5, 0x3b82f6, 0.32);
+    g.strokeCircle(CENTER_X, CENTER_Y, SHIP_ORBIT_RADIUS);
+  }
+
+  private setupInput(): void {
+    const kb = this.input.keyboard!;
+    this.keys = {
+      a: kb.addKey(Phaser.Input.Keyboard.KeyCodes.A),
+      d: kb.addKey(Phaser.Input.Keyboard.KeyCodes.D),
+      w: kb.addKey(Phaser.Input.Keyboard.KeyCodes.W),
+      s: kb.addKey(Phaser.Input.Keyboard.KeyCodes.S),
+      left: kb.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT),
+      right: kb.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT),
+      space: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
+      r: kb.addKey(Phaser.Input.Keyboard.KeyCodes.R),
+      enter: kb.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER),
+    };
+  }
+
+  private setupHud(): void {
+    const style: Phaser.Types.GameObjects.Text.TextStyle = {
+      fontFamily: 'monospace',
+      fontSize: '18px',
+      color: '#e6edf7',
+    };
+
+    this.scoreText = this.add.text(18, 16, '', style).setDepth(10);
+    this.hpText = this.add.text(18, 42, '', style).setDepth(10);
+    this.statusText = this.add
+      .text(GAME_SIZE - 18, 16, '', {
+        ...style,
+        fontSize: '15px',
+        color: '#9bb4d9',
+        align: 'right',
+      })
+      .setOrigin(1, 0)
+      .setDepth(10);
+
+    this.add
+      .text(
+        CENTER_X,
+        GAME_SIZE - 16,
+        '[←/→] 軌道移動   [A/D or W/S] 発射角度   [Space長押し] チャージ＆ノック弾発射   [R] リスタート',
+        {
+          fontFamily: 'sans-serif',
+          fontSize: '13px',
+          color: '#8ba3c7',
+        }
+      )
+      .setOrigin(0.5, 1)
+      .setDepth(10);
+
+    // Game Over overlay
+    const backdrop = this.add.rectangle(CENTER_X, CENTER_Y, GAME_SIZE, GAME_SIZE, 0x050814, 0.72);
+    const title = this.add
+      .text(CENTER_X, CENTER_Y - 80, 'GAME OVER', {
+        fontFamily: 'monospace',
+        fontSize: '52px',
+        color: '#ff6b6b',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5);
+
+    this.gameOverDetailText = this.add
+      .text(CENTER_X, CENTER_Y + 10, '', {
+        fontFamily: 'monospace',
+        fontSize: '18px',
+        color: '#e6edf7',
+        align: 'center',
+        lineSpacing: 8,
+      })
+      .setOrigin(0.5);
+
+    const hint = this.add
+      .text(CENTER_X, CENTER_Y + 125, 'Press [R] or [Enter] to Restart', {
+        fontFamily: 'monospace',
+        fontSize: '20px',
+        color: '#4fd1ff',
+      })
+      .setOrigin(0.5);
+
+    this.gameOverContainer = this.add
+      .container(0, 0, [backdrop, title, this.gameOverDetailText, hint])
+      .setDepth(20)
+      .setVisible(false);
+  }
+
+  private resetGame(): void {
+    for (const m of this.meteors) {
+      m.sprite.destroy();
+    }
+    this.meteors = [];
+    this.knockShots = [];
+    this.shockwaves = [];
+    this.particles = [];
+
+    this.orbitAngle = -Math.PI / 2;
+    this.aimOffset = 0;
+    this.isCharging = false;
+    this.chargeAmount = 0;
+    this.cooldownTimer = 0;
+
+    this.earthHp = EARTH_MAX_HP;
+    this.score = 0;
+    this.elapsedTime = 0;
+    this.spawnTimer = 0.6;
+    this.hitstopTimer = 0;
+    this.gameOver = false;
+    this.stats = {
+      annihilations: 0,
+      shatters: 0,
+      fractures: 0,
+      merges: 0,
+      deflected: 0,
+    };
+
+    this.earthSprite.clearTint();
+    this.gameOverContainer.setVisible(false);
+    this.updateShipTransform();
+    this.updateHud();
+
+    // Spawn 2 initial meteors so the player has immediate targets
+    this.spawnRandomMeteor(2);
+    this.spawnRandomMeteor(2);
+  }
+
+  update(_time: number, deltaMs: number): void {
+    const dt = Math.min(deltaMs / 1000, 0.05);
+
+    if (Phaser.Input.Keyboard.JustDown(this.keys.r)) {
+      this.resetGame();
+      return;
+    }
+
+    if (this.gameOver) {
+      if (Phaser.Input.Keyboard.JustDown(this.keys.enter)) {
+        this.resetGame();
+      }
+      return;
+    }
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      this.renderEffects();
+      return;
+    }
+
+    this.elapsedTime += dt;
+    this.updateShip(dt);
+    this.updateSpawner(dt);
+    this.updateKnockShots(dt);
+    this.updateMeteors(dt);
+    this.handleKnockShotCollisions();
+    this.handleMeteorCollisions();
+    this.handleEarthCollisions();
+    this.updateEffects(dt);
+    this.renderEffects();
+    this.updateHud();
+  }
+
+  private updateShip(dt: number): void {
+    // Orbit movement: Left = counter-clockwise, Right = clockwise
+    if (this.keys.left.isDown) {
+      this.orbitAngle -= SHIP_ORBIT_SPEED * dt;
+    }
+    if (this.keys.right.isDown) {
+      this.orbitAngle += SHIP_ORBIT_SPEED * dt;
+    }
+
+    // Aim adjustment: A/W = counter-clockwise, D/S = clockwise
+    if (this.keys.a.isDown || this.keys.w.isDown) {
+      this.aimOffset -= SHIP_AIM_SPEED * dt;
+    }
+    if (this.keys.d.isDown || this.keys.s.isDown) {
+      this.aimOffset += SHIP_AIM_SPEED * dt;
+    }
+    this.aimOffset = Phaser.Math.Clamp(this.aimOffset, -SHIP_MAX_AIM_OFFSET, SHIP_MAX_AIM_OFFSET);
+
+    this.cooldownTimer = Math.max(0, this.cooldownTimer - dt);
+
+    // Overcharge & fire
+    if (this.keys.space.isDown && this.cooldownTimer <= 0) {
+      this.isCharging = true;
+      this.chargeAmount = Math.min(1, this.chargeAmount + dt / KNOCK_CHARGE_TIME);
+    } else if (this.isCharging) {
+      this.fireKnockShot(this.chargeAmount);
+      this.isCharging = false;
+      this.chargeAmount = 0;
+      this.cooldownTimer = KNOCK_COOLDOWN;
+    }
+
+    this.updateShipTransform();
+  }
+
+  private updateShipTransform(): void {
+    const sx = CENTER_X + Math.cos(this.orbitAngle) * SHIP_ORBIT_RADIUS;
+    const sy = CENTER_Y + Math.sin(this.orbitAngle) * SHIP_ORBIT_RADIUS;
+    const fireAngle = this.orbitAngle + this.aimOffset;
+    this.shipSprite.setPosition(sx, sy);
+    this.shipSprite.setRotation(fireAngle);
+  }
+
+  private fireKnockShot(charge: number): void {
+    const fireAngle = this.orbitAngle + this.aimOffset;
+    const sx = this.shipSprite.x + Math.cos(fireAngle) * 24;
+    const sy = this.shipSprite.y + Math.sin(fireAngle) * 24;
+    const speed = Phaser.Math.Linear(KNOCK_MIN_SPEED, KNOCK_MAX_SPEED, charge);
+    const arcRadius = Phaser.Math.Linear(KNOCK_MIN_ARC_RADIUS, KNOCK_MAX_ARC_RADIUS, charge);
+
+    this.knockShots.push({
+      id: this.nextEntityId++,
+      x: sx,
+      y: sy,
+      vx: Math.cos(fireAngle) * speed,
+      vy: Math.sin(fireAngle) * speed,
+      angle: fireAngle,
+      charge,
+      arcRadius,
+      age: 0,
+      alive: true,
+    });
+  }
+
+  private updateSpawner(dt: number): void {
+    this.spawnTimer -= dt;
+    if (this.spawnTimer <= 0) {
+      this.spawnRandomMeteor();
+      const difficulty = Math.min(1, this.elapsedTime / 140);
+      const baseInterval = Phaser.Math.Linear(SPAWN_INITIAL_INTERVAL, SPAWN_MIN_INTERVAL, difficulty);
+      this.spawnTimer = baseInterval * Phaser.Math.FloatBetween(0.8, 1.2);
+    }
+  }
+
+  private spawnRandomMeteor(forcedSize?: MeteorSize): void {
+    const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+    const x = CENTER_X + Math.cos(angle) * SPAWN_RADIUS;
+    const y = CENTER_Y + Math.sin(angle) * SPAWN_RADIUS;
+
+    // Aim roughly toward Earth with slight offset so trajectories cross naturally
+    const aimNoise = Phaser.Math.FloatBetween(-90, 90);
+    const targetX = CENTER_X + Math.cos(angle + Math.PI / 2) * aimNoise;
+    const targetY = CENTER_Y + Math.sin(angle + Math.PI / 2) * aimNoise;
+    const dir = new Phaser.Math.Vector2(targetX - x, targetY - y).normalize();
+
+    let size: MeteorSize = forcedSize ?? 2;
+    if (!forcedSize) {
+      const r = Math.random();
+      if (r < 0.22) size = 1;
+      else if (r < 0.58) size = 2;
+      else if (r < 0.85) size = 3;
+      else size = 4;
+    }
+
+    // Larger meteors tend to move a bit slower
+    const baseSpeed = Phaser.Math.FloatBetween(55, 115) * (1.15 - size * 0.12);
+    this.createMeteor(size, x, y, dir.x * baseSpeed, dir.y * baseSpeed, 0);
+  }
+
+  private createMeteor(
+    size: MeteorSize,
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    graceTimer: number
+  ): Meteor {
+    const spec = METEOR_SPECS[size];
+    const sprite = this.add.image(x, y, `meteor-${size}`).setDepth(2);
+    const meteor: Meteor = {
+      id: this.nextEntityId++,
+      size,
+      x,
+      y,
+      vx,
+      vy,
+      radius: spec.radius,
+      mass: spec.mass,
+      rotSpeed: Phaser.Math.FloatBetween(-1.6, 1.6),
+      graceTimer,
+      enteredPlayfield: Phaser.Math.Distance.Between(x, y, CENTER_X, CENTER_Y) < PLAYFIELD_RADIUS,
+      sprite,
+    };
+    this.meteors.push(meteor);
+    return meteor;
+  }
+
+  private updateKnockShots(dt: number): void {
+    for (const shot of this.knockShots) {
+      if (!shot.alive) continue;
+      shot.x += shot.vx * dt;
+      shot.y += shot.vy * dt;
+      shot.age += dt;
+      const dist = Phaser.Math.Distance.Between(shot.x, shot.y, CENTER_X, CENTER_Y);
+      if (shot.age >= KNOCK_LIFETIME || dist > DESPAWN_RADIUS) {
+        shot.alive = false;
+      }
+    }
+    this.knockShots = this.knockShots.filter((s) => s.alive);
+  }
+
+  private updateMeteors(dt: number): void {
+    const remaining: Meteor[] = [];
+    for (const m of this.meteors) {
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.graceTimer = Math.max(0, m.graceTimer - dt);
+      m.sprite.setPosition(m.x, m.y);
+      m.sprite.rotation += m.rotSpeed * dt;
+
+      const dx = m.x - CENTER_X;
+      const dy = m.y - CENTER_Y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < PLAYFIELD_RADIUS - 10) {
+        m.enteredPlayfield = true;
+      }
+
+      // Check outward deflection out of playfield
+      const outwardDot = dx * m.vx + dy * m.vy;
+      if (dist > DESPAWN_RADIUS && outwardDot > 0) {
+        if (m.enteredPlayfield) {
+          this.stats.deflected++;
+          this.score += Math.round(METEOR_SPECS[m.size].baseScore * 0.5);
+        }
+        m.sprite.destroy();
+        continue;
+      }
+
+      remaining.push(m);
+    }
+    this.meteors = remaining;
+  }
+
+  private handleKnockShotCollisions(): void {
+    for (const shot of this.knockShots) {
+      if (!shot.alive) continue;
+
+      // Center of the parenthesis arc sits behind the leading edge of the shot
+      const arcCenterX = shot.x - Math.cos(shot.angle) * (shot.arcRadius * 0.55);
+      const arcCenterY = shot.y - Math.sin(shot.angle) * (shot.arcRadius * 0.55);
+
+      let hitAny = false;
+      for (const m of this.meteors) {
+        const dx = m.x - arcCenterX;
+        const dy = m.y - arcCenterY;
+        const dist = Math.hypot(dx, dy);
+
+        // Distance from arc curve
+        const radialError = Math.abs(dist - shot.arcRadius);
+        if (radialError > m.radius + KNOCK_ARC_THICKNESS * 0.6) continue;
+
+        // Angle relative to shot facing
+        const angleToMeteor = Math.atan2(dy, dx);
+        const angleDiff = Phaser.Math.Angle.Wrap(angleToMeteor - shot.angle);
+        if (Math.abs(angleDiff) > KNOCK_ARC_HALF_ANGLE + Math.atan2(m.radius, shot.arcRadius)) {
+          continue;
+        }
+
+        // Deflection direction blends the arc surface normal (where on the parenthesis it hit)
+        // and the knock shot's travel direction for intuitive billiard-like aiming.
+        const normalX = dist > 0.001 ? dx / dist : Math.cos(shot.angle);
+        const normalY = dist > 0.001 ? dy / dist : Math.sin(shot.angle);
+        const dirX = Math.cos(shot.angle);
+        const dirY = Math.sin(shot.angle);
+
+        const pushDir = new Phaser.Math.Vector2(
+          normalX * 0.55 + dirX * 0.45,
+          normalY * 0.55 + dirY * 0.45
+        ).normalize();
+
+        // Heavier meteors accelerate slightly less than tiny ones, but still respond strongly to full charge
+        const impulse = Phaser.Math.Linear(KNOCK_MIN_IMPULSE, KNOCK_MAX_IMPULSE, shot.charge);
+        const massFactor = 1 / Math.pow(m.mass, 0.32);
+        const dv = impulse * massFactor;
+
+        m.vx += pushDir.x * dv;
+        m.vy += pushDir.y * dv;
+        m.graceTimer = 0; // Knocked meteor can immediately trigger collisions!
+
+        this.spawnBurst(m.x, m.y, shot.charge > 0.75 ? 0x66f0ff : 0x7dd3fc, 10);
+        this.shockwaves.push({
+          x: m.x,
+          y: m.y,
+          radius: m.radius * 0.7,
+          maxRadius: m.radius + 26 + shot.charge * 22,
+          color: 0x4fd1ff,
+          alpha: 0.9,
+          lineWidth: 2.5,
+        });
+
+        hitAny = true;
+      }
+
+      if (hitAny) {
+        shot.alive = false;
+      }
+    }
+    this.knockShots = this.knockShots.filter((s) => s.alive);
+  }
+
+  private handleMeteorCollisions(): void {
+    const toRemove = new Set<number>();
+    const toSpawn: Array<{ size: MeteorSize; x: number; y: number; vx: number; vy: number }> = [];
+
+    for (let i = 0; i < this.meteors.length; i++) {
+      const a = this.meteors[i];
+      if (toRemove.has(a.id)) continue;
+
+      for (let j = i + 1; j < this.meteors.length; j++) {
+        const b = this.meteors[j];
+        if (toRemove.has(b.id)) continue;
+
+        // Ignore newly spawned fragments during brief grace period
+        if (a.graceTimer > 0 && b.graceTimer > 0) continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = a.radius + b.radius;
+        if (dist >= minDist) continue;
+
+        // Check relative velocity
+        const rvx = a.vx - b.vx;
+        const rvy = a.vy - b.vy;
+        const approaching = rvx * dx + rvy * dy > 0;
+        if (!approaching && dist > minDist * 0.5) continue;
+
+        const relSpeed = Math.hypot(rvx, rvy);
+        const midX = (a.x + b.x) / 2;
+        const midY = (a.y + b.y) / 2;
+        const totalMass = a.mass + b.mass;
+        const comVx = (a.vx * a.mass + b.vx * b.mass) / totalMass;
+        const comVy = (a.vy * a.mass + b.vy * b.mass) / totalMass;
+
+        // Rule 1: Smallest meteor (size === 1) always vanishes on any collision
+        if (a.size === 1 || b.size === 1) {
+          if (a.size === 1 && b.size === 1) {
+            toRemove.add(a.id);
+            toRemove.add(b.id);
+            this.score += 60;
+            this.spawnBurst(midX, midY, 0xdbeafe, 10);
+          } else {
+            const tiny = a.size === 1 ? a : b;
+            const other = a.size === 1 ? b : a;
+            toRemove.add(tiny.id);
+            other.vx += (tiny.vx * tiny.mass) / other.mass * 0.4;
+            other.vy += (tiny.vy * tiny.mass) / other.mass * 0.4;
+            this.score += 35;
+            this.spawnBurst(tiny.x, tiny.y, 0xcbd5e1, 8);
+          }
+          break;
+        }
+
+        // Rule 2: Same size (>= 2)
+        if (a.size === b.size) {
+          toRemove.add(a.id);
+          toRemove.add(b.id);
+
+          if (relSpeed >= SAME_SIZE_ANNIHILATE_SPEED) {
+            // High speed -> Mutual annihilation!
+            const pts = METEOR_SPECS[a.size].baseScore * 3;
+            this.score += pts;
+            this.stats.annihilations++;
+            this.hitstopTimer = 0.045;
+            this.cameras.main.shake(120, 0.005);
+            this.shockwaves.push({
+              x: midX,
+              y: midY,
+              radius: 10,
+              maxRadius: a.radius * 3.4,
+              color: 0x38f9d7,
+              alpha: 1,
+              lineWidth: 4,
+            });
+            this.spawnBurst(midX, midY, 0x38f9d7, 22);
+            this.spawnFloatingText(midX, midY, `対消滅! +${pts}`, '#38f9d7');
+          } else {
+            // Low speed -> Merge (speed halved)
+            const newSize = Math.min(5, a.size + 1) as MeteorSize;
+            this.stats.merges++;
+            toSpawn.push({
+              size: newSize,
+              x: midX,
+              y: midY,
+              vx: comVx * 0.5,
+              vy: comVy * 0.5,
+            });
+            this.shockwaves.push({
+              x: midX,
+              y: midY,
+              radius: a.radius * 1.4,
+              maxRadius: METEOR_SPECS[newSize].radius * 1.4,
+              color: 0xf97316,
+              alpha: 0.85,
+              lineWidth: 3,
+            });
+            this.spawnFloatingText(midX, midY, '融合...', '#fb923c');
+          }
+          break;
+        }
+
+        // Rule 3: Different sizes (both >= 2)
+        toRemove.add(a.id);
+        toRemove.add(b.id);
+        const big = a.size > b.size ? a : b;
+        const small = a.size > b.size ? b : a;
+
+        if (relSpeed >= DIFF_SIZE_HIGH_SPEED) {
+          // High speed -> Shatter completely into multiple small/smallest pieces
+          const pts = METEOR_SPECS[big.size].baseScore + METEOR_SPECS[small.size].baseScore;
+          this.score += pts;
+          this.stats.shatters++;
+          this.hitstopTimer = 0.03;
+          this.cameras.main.shake(90, 0.0035);
+
+          const count = Math.min(6, big.size + small.size - 1);
+          const baseAngle = Math.atan2(dy, dx);
+          for (let k = 0; k < count; k++) {
+            const ang = baseAngle + (k / count) * Math.PI * 2 + Phaser.Math.FloatBetween(-0.25, 0.25);
+            const fragSize: MeteorSize = k < 2 && big.size >= 4 ? 2 : 1;
+            const burstSpeed = Phaser.Math.FloatBetween(70, 145);
+            const offset = METEOR_SPECS[fragSize].radius + 10;
+            toSpawn.push({
+              size: fragSize,
+              x: midX + Math.cos(ang) * offset,
+              y: midY + Math.sin(ang) * offset,
+              vx: comVx * 0.75 + Math.cos(ang) * burstSpeed,
+              vy: comVy * 0.75 + Math.sin(ang) * burstSpeed,
+            });
+          }
+
+          this.shockwaves.push({
+            x: midX,
+            y: midY,
+            radius: 8,
+            maxRadius: big.radius * 2.6,
+            color: 0xfef08a,
+            alpha: 0.95,
+            lineWidth: 3,
+          });
+          this.spawnBurst(midX, midY, 0xfef08a, 18);
+          this.spawnFloatingText(midX, midY, `分解! +${pts}`, '#fef08a');
+        } else if (relSpeed >= DIFF_SIZE_MED_SPEED) {
+          // Medium speed -> Smaller vanishes (chipped), larger splits into 2 smaller pieces
+          const pts = Math.round(METEOR_SPECS[small.size].baseScore * 1.5);
+          this.score += pts;
+          this.stats.fractures++;
+
+          const fragSize = Math.max(1, big.size - 1) as MeteorSize;
+          const impactAngle = Math.atan2(dy, dx);
+          for (const side of [-1, 1]) {
+            const ang = impactAngle + side * (Math.PI / 2) + Phaser.Math.FloatBetween(-0.2, 0.2);
+            const splitSpeed = Phaser.Math.FloatBetween(55, 95);
+            const offset = METEOR_SPECS[fragSize].radius + 8;
+            toSpawn.push({
+              size: fragSize,
+              x: big.x + Math.cos(ang) * offset,
+              y: big.y + Math.sin(ang) * offset,
+              vx: comVx * 0.85 + Math.cos(ang) * splitSpeed,
+              vy: comVy * 0.85 + Math.sin(ang) * splitSpeed,
+            });
+          }
+
+          this.shockwaves.push({
+            x: midX,
+            y: midY,
+            radius: 8,
+            maxRadius: big.radius * 1.9,
+            color: 0xfbbf24,
+            alpha: 0.85,
+            lineWidth: 2.5,
+          });
+          this.spawnBurst(midX, midY, 0xfbbf24, 14);
+          this.spawnFloatingText(midX, midY, `粉砕! +${pts}`, '#fbbf24');
+        } else {
+          // Low speed -> Merge into a larger meteor
+          const newSize = Math.min(5, big.size + 1) as MeteorSize;
+          this.stats.merges++;
+          toSpawn.push({
+            size: newSize,
+            x: (big.x * big.mass + small.x * small.mass) / totalMass,
+            y: (big.y * big.mass + small.y * small.mass) / totalMass,
+            vx: comVx * 0.65,
+            vy: comVy * 0.65,
+          });
+          this.shockwaves.push({
+            x: midX,
+            y: midY,
+            radius: big.radius,
+            maxRadius: METEOR_SPECS[newSize].radius * 1.35,
+            color: 0xf97316,
+            alpha: 0.85,
+            lineWidth: 3,
+          });
+          this.spawnFloatingText(midX, midY, '融合...', '#fb923c');
+        }
+        break;
+      }
+    }
+
+    if (toRemove.size > 0) {
+      this.meteors = this.meteors.filter((m) => {
+        if (toRemove.has(m.id)) {
+          m.sprite.destroy();
+          return false;
+        }
+        return true;
+      });
+    }
+
+    for (const item of toSpawn) {
+      this.createMeteor(item.size, item.x, item.y, item.vx, item.vy, SPAWN_GRACE_TIME);
+    }
+  }
+
+  private handleEarthCollisions(): void {
+    const surviving: Meteor[] = [];
+    for (const m of this.meteors) {
+      const dist = Phaser.Math.Distance.Between(m.x, m.y, CENTER_X, CENTER_Y);
+      if (dist <= EARTH_RADIUS + m.radius) {
+        const speed = Math.hypot(m.vx, m.vy);
+        const damage = Math.max(2, Math.round(m.mass * (0.7 + speed / 150)));
+        this.earthHp = Math.max(0, this.earthHp - damage);
+
+        this.cameras.main.shake(180, Math.min(0.015, 0.004 + damage * 0.0004));
+        this.earthSprite.setTint(0xff6b6b);
+        this.time.delayedCall(140, () => {
+          if (!this.gameOver) this.earthSprite.clearTint();
+        });
+
+        this.spawnBurst(m.x, m.y, 0xff5252, 18);
+        this.shockwaves.push({
+          x: m.x,
+          y: m.y,
+          radius: 8,
+          maxRadius: m.radius * 2.6,
+          color: 0xff5252,
+          alpha: 0.95,
+          lineWidth: 3,
+        });
+        this.spawnFloatingText(m.x, m.y, `-${damage} HP`, '#ff6b6b');
+        m.sprite.destroy();
+
+        if (this.earthHp <= 0 && !this.gameOver) {
+          this.triggerGameOver();
+        }
+      } else {
+        surviving.push(m);
+      }
+    }
+    this.meteors = surviving;
+  }
+
+  private triggerGameOver(): void {
+    this.gameOver = true;
+    this.earthSprite.setTint(0x7f1d1d);
+    const secs = Math.floor(this.elapsedTime);
+    this.gameOverDetailText.setText(
+      [
+        `SCORE: ${this.score}   TIME: ${secs}s`,
+        `対消滅: ${this.stats.annihilations}   分解: ${this.stats.shatters}   粉砕: ${this.stats.fractures}`,
+        `弾き返し: ${this.stats.deflected}   融合発生: ${this.stats.merges}`,
+      ].join('\n')
+    );
+    this.gameOverContainer.setVisible(true);
+  }
+
+  private spawnBurst(x: number, y: number, color: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const a = Phaser.Math.FloatBetween(0, Math.PI * 2);
+      const speed = Phaser.Math.FloatBetween(40, 210);
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        radius: Phaser.Math.FloatBetween(1.8, 4.2),
+        color,
+        age: 0,
+        lifetime: Phaser.Math.FloatBetween(0.25, 0.55),
+      });
+    }
+  }
+
+  private spawnFloatingText(x: number, y: number, msg: string, color: string): void {
+    const txt = this.add
+      .text(x, y, msg, {
+        fontFamily: 'sans-serif',
+        fontSize: '15px',
+        fontStyle: 'bold',
+        color,
+        stroke: '#060914',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setDepth(12);
+
+    this.tweens.add({
+      targets: txt,
+      y: y - 34,
+      alpha: 0,
+      duration: 750,
+      ease: 'Cubic.easeOut',
+      onComplete: () => txt.destroy(),
+    });
+  }
+
+  private updateEffects(dt: number): void {
+    for (const sw of this.shockwaves) {
+      sw.radius += (sw.maxRadius - sw.radius) * Math.min(1, dt * 11);
+      sw.alpha -= dt * 2.4;
+    }
+    this.shockwaves = this.shockwaves.filter((s) => s.alpha > 0.02);
+
+    for (const p of this.particles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+      p.age += dt;
+    }
+    this.particles = this.particles.filter((p) => p.age < p.lifetime);
+  }
+
+  private renderEffects(): void {
+    const fx = this.fxGraphics;
+    fx.clear();
+
+    // Meteor speed aura (cyan = fast / high-energy, subtle red-orange = slow / merge-prone)
+    for (const m of this.meteors) {
+      const speed = Math.hypot(m.vx, m.vy);
+      if (speed >= SAME_SIZE_ANNIHILATE_SPEED) {
+        fx.lineStyle(2, 0x38f9d7, 0.6);
+        fx.strokeCircle(m.x, m.y, m.radius + 4);
+      } else if (speed >= DIFF_SIZE_MED_SPEED) {
+        fx.lineStyle(1.5, 0xfef08a, 0.35);
+        fx.strokeCircle(m.x, m.y, m.radius + 3);
+      }
+    }
+
+    // Knock shots (parenthesis arc shape)
+    for (const shot of this.knockShots) {
+      const arcCenterX = shot.x - Math.cos(shot.angle) * (shot.arcRadius * 0.55);
+      const arcCenterY = shot.y - Math.sin(shot.angle) * (shot.arcRadius * 0.55);
+      const color = shot.charge >= 0.75 ? 0x38f9d7 : 0x4fd1ff;
+      const width = 4 + shot.charge * 5;
+
+      // Outer glow arc
+      fx.lineStyle(width + 6, color, 0.22);
+      fx.beginPath();
+      fx.arc(
+        arcCenterX,
+        arcCenterY,
+        shot.arcRadius,
+        shot.angle - KNOCK_ARC_HALF_ANGLE,
+        shot.angle + KNOCK_ARC_HALF_ANGLE
+      );
+      fx.strokePath();
+
+      // Core parenthesis arc
+      fx.lineStyle(width, color, 0.95);
+      fx.beginPath();
+      fx.arc(
+        arcCenterX,
+        arcCenterY,
+        shot.arcRadius,
+        shot.angle - KNOCK_ARC_HALF_ANGLE,
+        shot.angle + KNOCK_ARC_HALF_ANGLE
+      );
+      fx.strokePath();
+    }
+
+    // Shockwaves
+    for (const sw of this.shockwaves) {
+      fx.lineStyle(sw.lineWidth, sw.color, sw.alpha);
+      fx.strokeCircle(sw.x, sw.y, sw.radius);
+    }
+
+    // Particles
+    for (const p of this.particles) {
+      const alpha = 1 - p.age / p.lifetime;
+      fx.fillStyle(p.color, alpha);
+      fx.fillCircle(p.x, p.y, p.radius);
+    }
+
+    // Overlay: Earth HP ring + Ship aim line + Charge/Cooldown gauge
+    const ov = this.overlayGraphics;
+    ov.clear();
+
+    // Earth HP arc
+    const hpRatio = this.earthHp / EARTH_MAX_HP;
+    const hpColor = hpRatio > 0.5 ? 0x38bdf8 : hpRatio > 0.25 ? 0xfbbf24 : 0xff5252;
+    ov.lineStyle(4, hpColor, 0.85);
+    ov.beginPath();
+    ov.arc(
+      CENTER_X,
+      CENTER_Y,
+      EARTH_RADIUS + 14,
+      -Math.PI / 2,
+      -Math.PI / 2 + Math.PI * 2 * hpRatio
+    );
+    ov.strokePath();
+
+    // Ship aim preview line
+    const fireAngle = this.orbitAngle + this.aimOffset;
+    const aimLen = this.isCharging ? 65 + this.chargeAmount * 95 : 55;
+    const startX = this.shipSprite.x + Math.cos(fireAngle) * 18;
+    const startY = this.shipSprite.y + Math.sin(fireAngle) * 18;
+    const endX = this.shipSprite.x + Math.cos(fireAngle) * aimLen;
+    const endY = this.shipSprite.y + Math.sin(fireAngle) * aimLen;
+
+    const aimColor = this.isCharging
+      ? this.chargeAmount >= 0.98
+        ? 0x38f9d7
+        : 0x60a5fa
+      : 0x60a5fa;
+    ov.lineStyle(this.isCharging ? 2.5 : 1.5, aimColor, this.isCharging ? 0.85 : 0.35);
+    ov.beginPath();
+    ov.moveTo(startX, startY);
+    ov.lineTo(endX, endY);
+    ov.strokePath();
+
+    // Charge arc around ship
+    if (this.isCharging) {
+      const chargeColor = this.chargeAmount >= 0.98 ? 0x38f9d7 : 0x4fd1ff;
+      ov.lineStyle(4, chargeColor, 0.95);
+      ov.beginPath();
+      ov.arc(
+        this.shipSprite.x,
+        this.shipSprite.y,
+        24,
+        fireAngle - Math.PI * this.chargeAmount,
+        fireAngle + Math.PI * this.chargeAmount
+      );
+      ov.strokePath();
+    } else if (this.cooldownTimer > 0) {
+      const cdRatio = 1 - this.cooldownTimer / KNOCK_COOLDOWN;
+      ov.lineStyle(2.5, 0x64748b, 0.7);
+      ov.beginPath();
+      ov.arc(
+        this.shipSprite.x,
+        this.shipSprite.y,
+        24,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * cdRatio
+      );
+      ov.strokePath();
+    }
+  }
+
+  private updateHud(): void {
+    this.scoreText.setText(`SCORE: ${this.score}`);
+    this.hpText.setText(`EARTH HP: ${this.earthHp} / ${EARTH_MAX_HP}`);
+    const secs = Math.floor(this.elapsedTime);
+    this.statusText.setText(
+      `TIME: ${secs}s\n対消滅: ${this.stats.annihilations}  分解: ${this.stats.shatters}  粉砕: ${this.stats.fractures}`
+    );
+  }
+}
