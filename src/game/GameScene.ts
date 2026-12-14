@@ -8,10 +8,12 @@ import {
   EARTH_MAX_HP,
   EARTH_RADIUS,
   GAME_SIZE,
+  GIANT_METEOR_SIZE,
   KNOCK_ARC_HALF_ANGLE,
   KNOCK_ARC_THICKNESS,
   KNOCK_CHARGE_TIME,
   KNOCK_COOLDOWN,
+  KNOCK_FULL_CHARGE_THRESHOLD,
   KNOCK_LIFETIME,
   KNOCK_MAX_ARC_RADIUS,
   KNOCK_MAX_IMPULSE,
@@ -23,8 +25,6 @@ import {
   MeteorSize,
   PLAYFIELD_RADIUS,
   SAME_SIZE_ANNIHILATE_SPEED,
-  SHIP_AIM_SPEED,
-  SHIP_MAX_AIM_OFFSET,
   SHIP_ORBIT_RADIUS,
   SHIP_ORBIT_SPEED,
   SPAWN_GRACE_TIME,
@@ -101,7 +101,6 @@ export class GameScene extends Phaser.Scene {
 
   // Ship state
   private orbitAngle = -Math.PI / 2;
-  private aimOffset = 0;
   private isCharging = false;
   private chargeAmount = 0;
   private cooldownTimer = 0;
@@ -125,8 +124,6 @@ export class GameScene extends Phaser.Scene {
   private keys!: {
     a: Phaser.Input.Keyboard.Key;
     d: Phaser.Input.Keyboard.Key;
-    w: Phaser.Input.Keyboard.Key;
-    s: Phaser.Input.Keyboard.Key;
     left: Phaser.Input.Keyboard.Key;
     right: Phaser.Input.Keyboard.Key;
     space: Phaser.Input.Keyboard.Key;
@@ -192,8 +189,6 @@ export class GameScene extends Phaser.Scene {
     this.keys = {
       a: kb.addKey(Phaser.Input.Keyboard.KeyCodes.A),
       d: kb.addKey(Phaser.Input.Keyboard.KeyCodes.D),
-      w: kb.addKey(Phaser.Input.Keyboard.KeyCodes.W),
-      s: kb.addKey(Phaser.Input.Keyboard.KeyCodes.S),
       left: kb.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT),
       right: kb.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT),
       space: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
@@ -225,7 +220,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         CENTER_X,
         GAME_SIZE - 16,
-        '[←/→] 軌道移動   [A/D or W/S] 発射角度   [Space長押し] チャージ＆ノック弾発射   [R] リスタート',
+        '[←/→ または A/D] 軌道移動   [Space長押し] チャージ＆ノック弾発射   [R] リスタート',
         {
           fontFamily: 'sans-serif',
           fontSize: '13px',
@@ -280,7 +275,6 @@ export class GameScene extends Phaser.Scene {
     this.particles = [];
 
     this.orbitAngle = -Math.PI / 2;
-    this.aimOffset = 0;
     this.isCharging = false;
     this.chargeAmount = 0;
     this.cooldownTimer = 0;
@@ -344,22 +338,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateShip(dt: number): void {
-    // Orbit movement: Left = counter-clockwise, Right = clockwise
-    if (this.keys.left.isDown) {
+    // Orbit movement: Left/A = counter-clockwise, Right/D = clockwise
+    if (this.keys.left.isDown || this.keys.a.isDown) {
       this.orbitAngle -= SHIP_ORBIT_SPEED * dt;
     }
-    if (this.keys.right.isDown) {
+    if (this.keys.right.isDown || this.keys.d.isDown) {
       this.orbitAngle += SHIP_ORBIT_SPEED * dt;
     }
-
-    // Aim adjustment: A/W = counter-clockwise, D/S = clockwise
-    if (this.keys.a.isDown || this.keys.w.isDown) {
-      this.aimOffset -= SHIP_AIM_SPEED * dt;
-    }
-    if (this.keys.d.isDown || this.keys.s.isDown) {
-      this.aimOffset += SHIP_AIM_SPEED * dt;
-    }
-    this.aimOffset = Phaser.Math.Clamp(this.aimOffset, -SHIP_MAX_AIM_OFFSET, SHIP_MAX_AIM_OFFSET);
 
     this.cooldownTimer = Math.max(0, this.cooldownTimer - dt);
 
@@ -380,13 +365,13 @@ export class GameScene extends Phaser.Scene {
   private updateShipTransform(): void {
     const sx = CENTER_X + Math.cos(this.orbitAngle) * SHIP_ORBIT_RADIUS;
     const sy = CENTER_Y + Math.sin(this.orbitAngle) * SHIP_ORBIT_RADIUS;
-    const fireAngle = this.orbitAngle + this.aimOffset;
+    const fireAngle = this.orbitAngle;
     this.shipSprite.setPosition(sx, sy);
     this.shipSprite.setRotation(fireAngle);
   }
 
   private fireKnockShot(charge: number): void {
-    const fireAngle = this.orbitAngle + this.aimOffset;
+    const fireAngle = this.orbitAngle;
     const sx = this.shipSprite.x + Math.cos(fireAngle) * 24;
     const sy = this.shipSprite.y + Math.sin(fireAngle) * 24;
     const speed = Phaser.Math.Linear(KNOCK_MIN_SPEED, KNOCK_MAX_SPEED, charge);
@@ -430,14 +415,19 @@ export class GameScene extends Phaser.Scene {
     let size: MeteorSize = forcedSize ?? 2;
     if (!forcedSize) {
       const r = Math.random();
-      if (r < 0.22) size = 1;
-      else if (r < 0.58) size = 2;
+      const canSpawnGiant = this.elapsedTime >= 8;
+      if (canSpawnGiant && r < 0.11) size = GIANT_METEOR_SIZE;
+      else if (r < 0.28) size = 1;
+      else if (r < 0.60) size = 2;
       else if (r < 0.85) size = 3;
       else size = 4;
     }
 
-    // Larger meteors tend to move a bit slower
-    const baseSpeed = Phaser.Math.FloatBetween(55, 115) * (1.15 - size * 0.12);
+    // Larger meteors tend to move slower; giant meteors advance steadily
+    const baseSpeed =
+      size === GIANT_METEOR_SIZE
+        ? Phaser.Math.FloatBetween(40, 56)
+        : Phaser.Math.FloatBetween(55, 115) * (1.15 - size * 0.12);
     this.createMeteor(size, x, y, dir.x * baseSpeed, dir.y * baseSpeed, 0);
   }
 
@@ -553,25 +543,66 @@ export class GameScene extends Phaser.Scene {
           normalY * 0.55 + dirY * 0.45
         ).normalize();
 
-        // Heavier meteors accelerate slightly less than tiny ones, but still respond strongly to full charge
+        // Heavier meteors accelerate less than tiny ones.
+        // Giant meteors (size 5) cannot be stopped unless hit with a full-power shot,
+        // though off-center hits can still slightly deflect their trajectory.
         const impulse = Phaser.Math.Linear(KNOCK_MIN_IMPULSE, KNOCK_MAX_IMPULSE, shot.charge);
-        const massFactor = 1 / Math.pow(m.mass, 0.32);
-        const dv = impulse * massFactor;
+        const isFullPower = shot.charge >= KNOCK_FULL_CHARGE_THRESHOLD;
 
-        m.vx += pushDir.x * dv;
-        m.vy += pushDir.y * dv;
-        m.graceTimer = 0; // Knocked meteor can immediately trigger collisions!
+        if (m.size === GIANT_METEOR_SIZE && !isFullPower) {
+          const curSpeed = Math.hypot(m.vx, m.vy);
+          const fwdX = curSpeed > 0.001 ? m.vx / curSpeed : -dirX;
+          const fwdY = curSpeed > 0.001 ? m.vy / curSpeed : -dirY;
+          const perpX = -fwdY;
+          const perpY = fwdX;
 
-        this.spawnBurst(m.x, m.y, shot.charge > 0.75 ? 0x66f0ff : 0x7dd3fc, 10);
-        this.shockwaves.push({
-          x: m.x,
-          y: m.y,
-          radius: m.radius * 0.7,
-          maxRadius: m.radius + 26 + shot.charge * 22,
-          color: 0x4fd1ff,
-          alpha: 0.9,
-          lineWidth: 2.5,
-        });
+          const pushFwd = pushDir.x * fwdX + pushDir.y * fwdY;
+          const pushPerp = pushDir.x * perpX + pushDir.y * perpY;
+
+          // Slightly bend trajectory sideways based on impact point, without halting forward advance
+          const lateralStrength = Phaser.Math.Linear(24, 58, shot.charge);
+          const nextForwardSpeed =
+            pushFwd < 0 ? Math.max(curSpeed * 0.85, 32) : curSpeed + pushFwd * 12;
+
+          m.vx = fwdX * nextForwardSpeed + perpX * (pushPerp * lateralStrength);
+          m.vy = fwdY * nextForwardSpeed + perpY * (pushPerp * lateralStrength);
+          m.graceTimer = 0;
+
+          this.spawnBurst(m.x, m.y, 0xfb923c, 7);
+          this.shockwaves.push({
+            x: m.x,
+            y: m.y,
+            radius: m.radius * 0.8,
+            maxRadius: m.radius + 16,
+            color: 0xfb923c,
+            alpha: 0.75,
+            lineWidth: 2,
+          });
+          this.spawnFloatingText(m.x, m.y - m.radius * 0.6, '要フルパワー!', '#fb923c');
+        } else {
+          const massFactor =
+            m.size === GIANT_METEOR_SIZE ? 0.56 : 1 / Math.pow(m.mass, 0.32);
+          const dv = impulse * massFactor;
+
+          m.vx += pushDir.x * dv;
+          m.vy += pushDir.y * dv;
+          m.graceTimer = 0; // Knocked meteor can immediately trigger collisions!
+
+          this.spawnBurst(m.x, m.y, isFullPower ? 0x38f9d7 : 0x7dd3fc, isFullPower ? 16 : 10);
+          this.shockwaves.push({
+            x: m.x,
+            y: m.y,
+            radius: m.radius * 0.7,
+            maxRadius: m.radius + 26 + shot.charge * 26,
+            color: isFullPower ? 0x38f9d7 : 0x4fd1ff,
+            alpha: 0.95,
+            lineWidth: isFullPower ? 3.5 : 2.5,
+          });
+          if (m.size === GIANT_METEOR_SIZE) {
+            this.cameras.main.shake(90, 0.004);
+            this.spawnFloatingText(m.x, m.y - m.radius * 0.6, '押し戻した!', '#38f9d7');
+          }
+        }
 
         hitAny = true;
       }
@@ -911,9 +942,13 @@ export class GameScene extends Phaser.Scene {
     const fx = this.fxGraphics;
     fx.clear();
 
-    // Meteor speed aura (cyan = fast / high-energy, subtle red-orange = slow / merge-prone)
+    // Meteor speed aura + giant meteor threat ring
     for (const m of this.meteors) {
       const speed = Math.hypot(m.vx, m.vy);
+      if (m.size === GIANT_METEOR_SIZE) {
+        fx.lineStyle(2.5, 0xff5252, 0.55);
+        fx.strokeCircle(m.x, m.y, m.radius + 6);
+      }
       if (speed >= SAME_SIZE_ANNIHILATE_SPEED) {
         fx.lineStyle(2, 0x38f9d7, 0.6);
         fx.strokeCircle(m.x, m.y, m.radius + 4);
@@ -987,7 +1022,7 @@ export class GameScene extends Phaser.Scene {
     ov.strokePath();
 
     // Ship aim preview line
-    const fireAngle = this.orbitAngle + this.aimOffset;
+    const fireAngle = this.orbitAngle;
     const aimLen = this.isCharging ? 65 + this.chargeAmount * 95 : 55;
     const startX = this.shipSprite.x + Math.cos(fireAngle) * 18;
     const startY = this.shipSprite.y + Math.sin(fireAngle) * 18;

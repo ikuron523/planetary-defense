@@ -10,10 +10,9 @@ const DEG_TO_RAD = Math.PI / 180;
 
 export const SHIP_ORBIT_RADIUS = 100;
 export const SHIP_ORBIT_SPEED = 2.5; // rad/s
-export const SHIP_AIM_SPEED = 2.6; // rad/s
-export const SHIP_MAX_AIM_OFFSET = 78 * DEG_TO_RAD;
 
 export const KNOCK_CHARGE_TIME = 0.85; // seconds to reach 100% charge
+export const KNOCK_FULL_CHARGE_THRESHOLD = 0.95; // charge ratio required to stop a giant meteor
 export const KNOCK_COOLDOWN = 0.55; // seconds after firing
 export const KNOCK_MIN_SPEED = 420;
 export const KNOCK_MAX_SPEED = 680;
@@ -34,6 +33,8 @@ export interface MeteorSpec {
   strokeColor: number;
   baseScore: number;
 }
+
+export const GIANT_METEOR_SIZE: MeteorSize = 5;
 
 export const METEOR_SPECS: Record<MeteorSize, MeteorSpec> = {
   1: { radius: 10, mass: 1, color: 0x9aa7b8, strokeColor: 0xd0dce8, baseScore: 30 },
