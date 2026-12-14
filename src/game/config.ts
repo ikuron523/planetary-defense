@@ -5,6 +5,7 @@ export const PLAYFIELD_RADIUS = GAME_SIZE / 2;
 
 export const EARTH_RADIUS = 46;
 export const EARTH_MAX_HP = 100;
+export const EARTH_ROTATION_SPEED = 0.055; // revolutions per second (~18s per full rotation)
 
 export const EARTH_SHOT_INITIAL_AMMO = 3;
 export const EARTH_SHOT_ANNIHILATIONS_PER_BONUS = 10;

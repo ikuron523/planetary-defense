@@ -37,6 +37,7 @@ import {
   SPAWN_MIN_INTERVAL,
   SPAWN_RADIUS,
 } from './config';
+import { EarthGlobe } from './EarthGlobe';
 import { createPlaceholderTextures } from './textures';
 
 interface Meteor {
@@ -98,7 +99,7 @@ export class GameScene extends Phaser.Scene {
   private nextEntityId = 1;
 
   // Entities
-  private earthSprite!: Phaser.GameObjects.Image;
+  private earthGlobe!: EarthGlobe;
   private shipSprite!: Phaser.GameObjects.Image;
   private meteors: Meteor[] = [];
   private knockShots: KnockShot[] = [];
@@ -158,13 +159,19 @@ export class GameScene extends Phaser.Scene {
     super('GameScene');
   }
 
+  preload(): void {
+    if (!this.textures.exists('earth-map')) {
+      this.load.image('earth-map', 'assets/earth-map.png');
+    }
+  }
+
   create(): void {
     createPlaceholderTextures(this);
 
     this.bgGraphics = this.add.graphics();
     this.drawBackground();
 
-    this.earthSprite = this.add.image(CENTER_X, CENTER_Y, 'earth').setDepth(2);
+    this.earthGlobe = new EarthGlobe(this, CENTER_X, CENTER_Y, EARTH_RADIUS, 2);
     this.shipSprite = this.add.image(CENTER_X, CENTER_Y - SHIP_ORBIT_RADIUS, 'ship').setDepth(4);
 
     this.fxGraphics = this.add.graphics().setDepth(3);
@@ -320,7 +327,7 @@ export class GameScene extends Phaser.Scene {
       deflected: 0,
     };
 
-    this.earthSprite.clearTint();
+    this.earthGlobe.clearTint();
     this.gameOverContainer.setVisible(false);
     this.updateShipTransform();
     this.updateHud();
@@ -357,6 +364,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.elapsedTime += dt;
+    this.earthGlobe.update(dt);
     this.updateShip(dt);
     this.updateSpawner(dt);
     this.updateKnockShots(dt);
@@ -445,9 +453,9 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.cameras.main.shake(200, 0.008);
-    this.earthSprite.setTint(0x66f0ff);
+    this.earthGlobe.setTint(0x66f0ff);
     this.time.delayedCall(180, () => {
-      if (!this.gameOver) this.earthSprite.clearTint();
+      if (!this.gameOver) this.earthGlobe.clearTint();
     });
     this.spawnBurst(CENTER_X, CENTER_Y, 0x38f9d7, 28);
     this.spawnFloatingText(CENTER_X, CENTER_Y - EARTH_RADIUS - 22, 'アース弾!', '#38f9d7');
@@ -946,9 +954,9 @@ export class GameScene extends Phaser.Scene {
         this.earthHp = Math.max(0, this.earthHp - damage);
 
         this.cameras.main.shake(180, Math.min(0.015, 0.004 + damage * 0.0004));
-        this.earthSprite.setTint(0xff6b6b);
+        this.earthGlobe.setTint(0xff6b6b);
         this.time.delayedCall(140, () => {
-          if (!this.gameOver) this.earthSprite.clearTint();
+          if (!this.gameOver) this.earthGlobe.clearTint();
         });
 
         this.spawnBurst(m.x, m.y, 0xff5252, 18);
@@ -977,7 +985,7 @@ export class GameScene extends Phaser.Scene {
   private triggerGameOver(): void {
     this.gameOver = true;
     this.gameOverInputDelay = 0.4;
-    this.earthSprite.setTint(0x7f1d1d);
+    this.earthGlobe.setTint(0x7f1d1d);
     const secs = Math.floor(this.elapsedTime);
     this.gameOverDetailText.setText(
       [

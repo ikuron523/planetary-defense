@@ -1,13 +1,28 @@
 import Phaser from 'phaser';
-import { CENTER_X, CENTER_Y, GAME_SIZE, PLAYFIELD_RADIUS, SHIP_ORBIT_RADIUS } from './config';
+import {
+  CENTER_X,
+  CENTER_Y,
+  EARTH_RADIUS,
+  GAME_SIZE,
+  PLAYFIELD_RADIUS,
+  SHIP_ORBIT_RADIUS,
+} from './config';
+import { EarthGlobe } from './EarthGlobe';
 import { createPlaceholderTextures } from './textures';
 
 export class TitleScene extends Phaser.Scene {
+  private earthGlobe!: EarthGlobe;
   private shipSprite!: Phaser.GameObjects.Image;
   private orbitAngle = -Math.PI / 2;
 
   constructor() {
     super('TitleScene');
+  }
+
+  preload(): void {
+    if (!this.textures.exists('earth-map')) {
+      this.load.image('earth-map', 'assets/earth-map.png');
+    }
   }
 
   create(): void {
@@ -32,8 +47,8 @@ export class TitleScene extends Phaser.Scene {
     bg.lineStyle(1.5, 0x3b82f6, 0.3);
     bg.strokeCircle(CENTER_X, CENTER_Y, SHIP_ORBIT_RADIUS);
 
-    // Decorative Earth & orbiting ship
-    this.add.image(CENTER_X, CENTER_Y, 'earth').setDepth(2).setAlpha(0.9);
+    // Decorative rotating Earth & orbiting ship
+    this.earthGlobe = new EarthGlobe(this, CENTER_X, CENTER_Y, EARTH_RADIUS, 2);
     this.shipSprite = this.add
       .image(CENTER_X, CENTER_Y - SHIP_ORBIT_RADIUS, 'ship')
       .setDepth(3)
@@ -126,6 +141,7 @@ export class TitleScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     const dt = Math.min(deltaMs / 1000, 0.05);
+    this.earthGlobe.update(dt);
     this.orbitAngle += 0.65 * dt;
     const sx = CENTER_X + Math.cos(this.orbitAngle) * SHIP_ORBIT_RADIUS;
     const sy = CENTER_Y + Math.sin(this.orbitAngle) * SHIP_ORBIT_RADIUS;
