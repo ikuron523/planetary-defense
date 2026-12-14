@@ -49,6 +49,15 @@ export const METEOR_SPECS: Record<MeteorSize, MeteorSpec> = {
   5: { radius: 54, mass: 36, color: 0x5c2c2c, strokeColor: 0xe36a6a, baseScore: 450 },
 };
 
+// Spawn speed range (px/s) per meteor size
+export const METEOR_SPEED_TABLE: Record<MeteorSize, { min: number; max: number }> = {
+  1: { min: 57, max: 118 },
+  2: { min: 50, max: 105 },
+  3: { min: 43, max: 91 },
+  4: { min: 37, max: 77 },
+  5: { min: 40, max: 56 },
+};
+
 // Relative speed thresholds (px/s) for meteor-to-meteor collisions
 export const SAME_SIZE_ANNIHILATE_SPEED = 160;
 export const DIFF_SIZE_HIGH_SPEED = 205;

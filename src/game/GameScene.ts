@@ -26,6 +26,7 @@ import {
   KNOCK_MIN_IMPULSE,
   KNOCK_MIN_SPEED,
   METEOR_SPECS,
+  METEOR_SPEED_TABLE,
   MeteorSize,
   PLAYFIELD_RADIUS,
   SAME_SIZE_ANNIHILATE_SPEED,
@@ -125,6 +126,7 @@ export class GameScene extends Phaser.Scene {
   private spawnTimer = 1.0;
   private hitstopTimer = 0;
   private gameOver = false;
+  private gameOverInputDelay = 0;
   private stats = {
     annihilations: 0,
     shatters: 0,
@@ -273,7 +275,7 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     const hint = this.add
-      .text(CENTER_X, CENTER_Y + 125, 'Press [R] or [Enter] to Restart', {
+      .text(CENTER_X, CENTER_Y + 125, 'Press [R] or [Enter] to Return to Title', {
         fontFamily: 'monospace',
         fontSize: '20px',
         color: '#4fd1ff',
@@ -309,6 +311,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnTimer = 0.6;
     this.hitstopTimer = 0;
     this.gameOver = false;
+    this.gameOverInputDelay = 0;
     this.stats = {
       annihilations: 0,
       shatters: 0,
@@ -330,15 +333,20 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, deltaMs: number): void {
     const dt = Math.min(deltaMs / 1000, 0.05);
 
-    if (Phaser.Input.Keyboard.JustDown(this.keys.r)) {
-      this.resetGame();
+    if (this.gameOver) {
+      this.gameOverInputDelay = Math.max(0, this.gameOverInputDelay - dt);
+      if (
+        this.gameOverInputDelay <= 0 &&
+        (Phaser.Input.Keyboard.JustDown(this.keys.r) ||
+          Phaser.Input.Keyboard.JustDown(this.keys.enter))
+      ) {
+        this.scene.start('TitleScene');
+      }
       return;
     }
 
-    if (this.gameOver) {
-      if (Phaser.Input.Keyboard.JustDown(this.keys.enter)) {
-        this.resetGame();
-      }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.r)) {
+      this.resetGame();
       return;
     }
 
@@ -516,11 +524,8 @@ export class GameScene extends Phaser.Scene {
       else size = 4;
     }
 
-    // Larger meteors tend to move slower; giant meteors advance steadily
-    const baseSpeed =
-      size === GIANT_METEOR_SIZE
-        ? Phaser.Math.FloatBetween(40, 56)
-        : Phaser.Math.FloatBetween(55, 115) * (1.15 - size * 0.12);
+    const speedRange = METEOR_SPEED_TABLE[size];
+    const baseSpeed = Phaser.Math.FloatBetween(speedRange.min, speedRange.max);
     this.createMeteor(size, x, y, dir.x * baseSpeed, dir.y * baseSpeed, 0);
   }
 
@@ -971,6 +976,7 @@ export class GameScene extends Phaser.Scene {
 
   private triggerGameOver(): void {
     this.gameOver = true;
+    this.gameOverInputDelay = 0.4;
     this.earthSprite.setTint(0x7f1d1d);
     const secs = Math.floor(this.elapsedTime);
     this.gameOverDetailText.setText(
