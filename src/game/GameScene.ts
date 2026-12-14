@@ -7,6 +7,10 @@ import {
   DIFF_SIZE_MED_SPEED,
   EARTH_MAX_HP,
   EARTH_RADIUS,
+  EARTH_SHOT_ANNIHILATIONS_PER_BONUS,
+  EARTH_SHOT_COOLDOWN,
+  EARTH_SHOT_INITIAL_AMMO,
+  EARTH_SHOT_WAVE_SPEED,
   GAME_SIZE,
   GIANT_METEOR_SIZE,
   KNOCK_ARC_HALF_ANGLE,
@@ -62,6 +66,12 @@ interface KnockShot {
   alive: boolean;
 }
 
+interface EarthWave {
+  radius: number;
+  maxRadius: number;
+  hitMeteorIds: Set<number>;
+}
+
 interface Shockwave {
   x: number;
   y: number;
@@ -91,6 +101,7 @@ export class GameScene extends Phaser.Scene {
   private shipSprite!: Phaser.GameObjects.Image;
   private meteors: Meteor[] = [];
   private knockShots: KnockShot[] = [];
+  private earthWaves: EarthWave[] = [];
   private shockwaves: Shockwave[] = [];
   private particles: Particle[] = [];
 
@@ -107,6 +118,8 @@ export class GameScene extends Phaser.Scene {
 
   // Game state
   private earthHp = EARTH_MAX_HP;
+  private earthShotAmmo = EARTH_SHOT_INITIAL_AMMO;
+  private earthShotCooldown = 0;
   private score = 0;
   private elapsedTime = 0;
   private spawnTimer = 1.0;
@@ -134,6 +147,7 @@ export class GameScene extends Phaser.Scene {
   // HUD
   private scoreText!: Phaser.GameObjects.Text;
   private hpText!: Phaser.GameObjects.Text;
+  private earthShotText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
   private gameOverContainer!: Phaser.GameObjects.Container;
   private gameOverDetailText!: Phaser.GameObjects.Text;
@@ -206,6 +220,13 @@ export class GameScene extends Phaser.Scene {
 
     this.scoreText = this.add.text(18, 16, '', style).setDepth(10);
     this.hpText = this.add.text(18, 42, '', style).setDepth(10);
+    this.earthShotText = this.add
+      .text(18, 68, '', {
+        ...style,
+        fontSize: '16px',
+        color: '#38f9d7',
+      })
+      .setDepth(10);
     this.statusText = this.add
       .text(GAME_SIZE - 18, 16, '', {
         ...style,
@@ -220,7 +241,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         CENTER_X,
         GAME_SIZE - 16,
-        '[←/→ または A/D] 軌道移動   [Space長押し] チャージ＆ノック弾発射   [R] リスタート',
+        '[←/→ または A/D] 軌道移動   [Space長押し] チャージ＆ノック弾   [Enter] アース弾   [R] リスタート',
         {
           fontFamily: 'sans-serif',
           fontSize: '13px',
@@ -271,6 +292,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.meteors = [];
     this.knockShots = [];
+    this.earthWaves = [];
     this.shockwaves = [];
     this.particles = [];
 
@@ -280,6 +302,8 @@ export class GameScene extends Phaser.Scene {
     this.cooldownTimer = 0;
 
     this.earthHp = EARTH_MAX_HP;
+    this.earthShotAmmo = EARTH_SHOT_INITIAL_AMMO;
+    this.earthShotCooldown = 0;
     this.score = 0;
     this.elapsedTime = 0;
     this.spawnTimer = 0.6;
@@ -328,6 +352,7 @@ export class GameScene extends Phaser.Scene {
     this.updateShip(dt);
     this.updateSpawner(dt);
     this.updateKnockShots(dt);
+    this.updateEarthWaves(dt);
     this.updateMeteors(dt);
     this.handleKnockShotCollisions();
     this.handleMeteorCollisions();
@@ -347,6 +372,16 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.cooldownTimer = Math.max(0, this.cooldownTimer - dt);
+    this.earthShotCooldown = Math.max(0, this.earthShotCooldown - dt);
+
+    // Special weapon: Earth Shot (Return / Enter)
+    if (
+      Phaser.Input.Keyboard.JustDown(this.keys.enter) &&
+      this.earthShotAmmo > 0 &&
+      this.earthShotCooldown <= 0
+    ) {
+      this.triggerEarthShot();
+    }
 
     // Overcharge & fire
     if (this.keys.space.isDown && this.cooldownTimer <= 0) {
@@ -389,6 +424,64 @@ export class GameScene extends Phaser.Scene {
       age: 0,
       alive: true,
     });
+  }
+
+  private triggerEarthShot(): void {
+    this.earthShotAmmo--;
+    this.earthShotCooldown = EARTH_SHOT_COOLDOWN;
+
+    this.earthWaves.push({
+      radius: EARTH_RADIUS,
+      maxRadius: PLAYFIELD_RADIUS + 40,
+      hitMeteorIds: new Set<number>(),
+    });
+
+    this.cameras.main.shake(200, 0.008);
+    this.earthSprite.setTint(0x66f0ff);
+    this.time.delayedCall(180, () => {
+      if (!this.gameOver) this.earthSprite.clearTint();
+    });
+    this.spawnBurst(CENTER_X, CENTER_Y, 0x38f9d7, 28);
+    this.spawnFloatingText(CENTER_X, CENTER_Y - EARTH_RADIUS - 22, 'アース弾!', '#38f9d7');
+  }
+
+  private updateEarthWaves(dt: number): void {
+    for (const wave of this.earthWaves) {
+      wave.radius += EARTH_SHOT_WAVE_SPEED * dt;
+
+      for (const m of this.meteors) {
+        if (wave.hitMeteorIds.has(m.id)) continue;
+        const dx = m.x - CENTER_X;
+        const dy = m.y - CENTER_Y;
+        const dist = Math.hypot(dx, dy);
+
+        if (wave.radius >= dist - m.radius) {
+          wave.hitMeteorIds.add(m.id);
+
+          const ox = dist > 0.001 ? dx / dist : 1;
+          const oy = dist > 0.001 ? dy / dist : 0;
+          const massFactor =
+            m.size === GIANT_METEOR_SIZE ? 0.56 : 1 / Math.pow(m.mass, 0.32);
+          const dv = KNOCK_MAX_IMPULSE * massFactor;
+
+          m.vx += ox * dv;
+          m.vy += oy * dv;
+
+          // Guarantee outward push even for fast incoming meteors
+          const radialVel = m.vx * ox + m.vy * oy;
+          if (radialVel < 110) {
+            const boost = 110 - radialVel;
+            m.vx += ox * boost;
+            m.vy += oy * boost;
+          }
+
+          m.graceTimer = 0;
+          this.spawnBurst(m.x, m.y, 0x38f9d7, 10);
+        }
+      }
+    }
+
+    this.earthWaves = this.earthWaves.filter((w) => w.radius < w.maxRadius);
   }
 
   private updateSpawner(dt: number): void {
@@ -677,6 +770,15 @@ export class GameScene extends Phaser.Scene {
             const pts = METEOR_SPECS[a.size].baseScore * 3;
             this.score += pts;
             this.stats.annihilations++;
+            if (this.stats.annihilations % EARTH_SHOT_ANNIHILATIONS_PER_BONUS === 0) {
+              this.earthShotAmmo++;
+              this.spawnFloatingText(
+                CENTER_X,
+                CENTER_Y - EARTH_RADIUS - 36,
+                'BONUS! アース弾 +1',
+                '#38f9d7'
+              );
+            }
             this.hitstopTimer = 0.045;
             this.cameras.main.shake(120, 0.005);
             this.shockwaves.push({
@@ -990,6 +1092,18 @@ export class GameScene extends Phaser.Scene {
       fx.strokePath();
     }
 
+    // Earth Shot omnidirectional full-power wave
+    for (const wave of this.earthWaves) {
+      const progress = (wave.radius - EARTH_RADIUS) / (wave.maxRadius - EARTH_RADIUS);
+      const alpha = Phaser.Math.Clamp(1 - progress * 0.75, 0.15, 1);
+      fx.lineStyle(16, 0x38f9d7, alpha * 0.25);
+      fx.strokeCircle(CENTER_X, CENTER_Y, wave.radius);
+      fx.lineStyle(6, 0x66f0ff, alpha * 0.9);
+      fx.strokeCircle(CENTER_X, CENTER_Y, wave.radius);
+      fx.lineStyle(2, 0xffffff, alpha);
+      fx.strokeCircle(CENTER_X, CENTER_Y, wave.radius);
+    }
+
     // Shockwaves
     for (const sw of this.shockwaves) {
       fx.lineStyle(sw.lineWidth, sw.color, sw.alpha);
@@ -1071,6 +1185,12 @@ export class GameScene extends Phaser.Scene {
   private updateHud(): void {
     this.scoreText.setText(`SCORE: ${this.score}`);
     this.hpText.setText(`EARTH HP: ${this.earthHp} / ${EARTH_MAX_HP}`);
+    const dots = this.earthShotAmmo > 0 ? '●'.repeat(Math.min(this.earthShotAmmo, 8)) : '---';
+    const bonusProgress = this.stats.annihilations % EARTH_SHOT_ANNIHILATIONS_PER_BONUS;
+    this.earthShotText.setColor(this.earthShotAmmo > 0 ? '#38f9d7' : '#64748b');
+    this.earthShotText.setText(
+      `アース弾: ${dots} (${this.earthShotAmmo})  [次ボーナス: ${bonusProgress}/${EARTH_SHOT_ANNIHILATIONS_PER_BONUS}]`
+    );
     const secs = Math.floor(this.elapsedTime);
     this.statusText.setText(
       `TIME: ${secs}s\n対消滅: ${this.stats.annihilations}  分解: ${this.stats.shatters}  粉砕: ${this.stats.fractures}`

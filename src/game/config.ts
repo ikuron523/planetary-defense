@@ -6,6 +6,11 @@ export const PLAYFIELD_RADIUS = GAME_SIZE / 2;
 export const EARTH_RADIUS = 46;
 export const EARTH_MAX_HP = 100;
 
+export const EARTH_SHOT_INITIAL_AMMO = 3;
+export const EARTH_SHOT_ANNIHILATIONS_PER_BONUS = 10;
+export const EARTH_SHOT_WAVE_SPEED = 720; // px/s
+export const EARTH_SHOT_COOLDOWN = 0.9; // seconds (prevents accidental double-fire)
+
 const DEG_TO_RAD = Math.PI / 180;
 
 export const SHIP_ORBIT_RADIUS = 100;
