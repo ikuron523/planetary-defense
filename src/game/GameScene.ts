@@ -137,6 +137,7 @@ export class GameScene extends Phaser.Scene {
   private levelElapsed = 0;
   private timeSinceLastSpawn = 0;
   private hitstopTimer = 0;
+  private paused = false;
   private gameOver = false;
   private gameOverInputDelay = 0;
   private stats = {
@@ -155,6 +156,7 @@ export class GameScene extends Phaser.Scene {
     left: Phaser.Input.Keyboard.Key;
     right: Phaser.Input.Keyboard.Key;
     space: Phaser.Input.Keyboard.Key;
+    p: Phaser.Input.Keyboard.Key;
     r: Phaser.Input.Keyboard.Key;
     enter: Phaser.Input.Keyboard.Key;
   };
@@ -164,6 +166,7 @@ export class GameScene extends Phaser.Scene {
   private hpText!: Phaser.GameObjects.Text;
   private earthShotText!: Phaser.GameObjects.Text;
   private statusText!: Phaser.GameObjects.Text;
+  private pauseContainer!: Phaser.GameObjects.Container;
   private gameOverContainer!: Phaser.GameObjects.Container;
   private gameOverDetailText!: Phaser.GameObjects.Text;
 
@@ -227,6 +230,7 @@ export class GameScene extends Phaser.Scene {
       left: kb.addKey(Phaser.Input.Keyboard.KeyCodes.LEFT),
       right: kb.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT),
       space: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
+      p: kb.addKey(Phaser.Input.Keyboard.KeyCodes.P),
       r: kb.addKey(Phaser.Input.Keyboard.KeyCodes.R),
       enter: kb.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER),
     };
@@ -262,7 +266,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         CENTER_X,
         GAME_SIZE - 16,
-        '[←/→ or A/D] Orbit   [Hold Space] Knock Shot   [Enter] Earth Pulse   [R] Restart',
+        '[←/→ or A/D] Orbit   [Hold Space] Knock Shot   [Enter] Earth Pulse   [P] Pause   [R] Restart',
         {
           fontFamily: 'sans-serif',
           fontSize: '13px',
@@ -271,6 +275,29 @@ export class GameScene extends Phaser.Scene {
       )
       .setOrigin(0.5, 1)
       .setDepth(10);
+
+    // Pause overlay
+    const pauseBackdrop = this.add.rectangle(CENTER_X, CENTER_Y, GAME_SIZE, GAME_SIZE, 0x050814, 0.58);
+    const pauseTitle = this.add
+      .text(CENTER_X, CENTER_Y - 36, 'PAUSED', {
+        fontFamily: 'monospace',
+        fontSize: '52px',
+        color: '#60a5fa',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5);
+    const pauseHint = this.add
+      .text(CENTER_X, CENTER_Y + 34, 'Press [P] to Resume   |   Press [R] to Restart', {
+        fontFamily: 'monospace',
+        fontSize: '18px',
+        color: '#e6edf7',
+      })
+      .setOrigin(0.5);
+
+    this.pauseContainer = this.add
+      .container(0, 0, [pauseBackdrop, pauseTitle, pauseHint])
+      .setDepth(19)
+      .setVisible(false);
 
     // Game Over overlay
     const backdrop = this.add.rectangle(CENTER_X, CENTER_Y, GAME_SIZE, GAME_SIZE, 0x050814, 0.72);
@@ -332,6 +359,9 @@ export class GameScene extends Phaser.Scene {
     this.levelElapsed = 0;
     this.timeSinceLastSpawn = 0;
     this.hitstopTimer = 0;
+    this.paused = false;
+    this.time.paused = false;
+    this.tweens.resumeAll();
     this.gameOver = false;
     this.gameOverInputDelay = 0;
     this.stats = {
@@ -344,6 +374,7 @@ export class GameScene extends Phaser.Scene {
     };
 
     this.earthGlobe.clearTint();
+    this.pauseContainer.setVisible(false);
     this.gameOverContainer.setVisible(false);
     this.updateShipTransform();
     this.updateHud();
@@ -368,8 +399,17 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    if (Phaser.Input.Keyboard.JustDown(this.keys.p)) {
+      this.togglePause();
+      return;
+    }
+
     if (Phaser.Input.Keyboard.JustDown(this.keys.r)) {
       this.resetGame();
+      return;
+    }
+
+    if (this.paused) {
       return;
     }
 
@@ -515,6 +555,17 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.earthWaves = this.earthWaves.filter((w) => w.radius < w.maxRadius);
+  }
+
+  private togglePause(): void {
+    this.paused = !this.paused;
+    this.time.paused = this.paused;
+    if (this.paused) {
+      this.tweens.pauseAll();
+    } else {
+      this.tweens.resumeAll();
+    }
+    this.pauseContainer.setVisible(this.paused);
   }
 
   private updateWaveProgression(dt: number): void {
