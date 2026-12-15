@@ -1209,14 +1209,14 @@ export class GameScene extends Phaser.Scene {
           if (perpDist <= EARTH_RADIUS + m.radius) {
             const distToEarth = Math.hypot(toEarthX, toEarthY);
             const proximity = Phaser.Math.Clamp(1 - distToEarth / PLAYFIELD_RADIUS, 0, 1);
-            const warnAlpha = 0.16 + proximity * 0.28;
-            const warnColor = m.size === GIANT_METEOR_SIZE ? 0xff5252 : 0xfb7185;
-            const lineLen = Math.min(95, Math.max(0, proj - EARTH_RADIUS));
+            const warnAlpha = 0.48 + proximity * 0.42;
+            const warnColor = m.size === GIANT_METEOR_SIZE ? 0xff3b30 : 0xff5c5c;
+            const lineLen = Math.min(140, Math.max(0, proj - EARTH_RADIUS));
             const startOffset = m.radius + 5;
             if (lineLen > startOffset + 6) {
-              fx.lineStyle(m.size === GIANT_METEOR_SIZE ? 2 : 1.4, warnColor, warnAlpha);
-              // Short dashed trajectory hint toward Earth
-              const dash = 10;
+              fx.lineStyle(m.size === GIANT_METEOR_SIZE ? 3.6 : 2.6, warnColor, warnAlpha);
+              // Clear dashed trajectory warning toward Earth
+              const dash = 12;
               const gap = 8;
               for (let d = startOffset; d < lineLen; d += dash + gap) {
                 const dEnd = Math.min(d + dash, lineLen);
