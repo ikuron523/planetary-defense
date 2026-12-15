@@ -8,7 +8,9 @@ export const EARTH_MAX_HP = 100;
 export const EARTH_ROTATION_SPEED = 0.055; // revolutions per second (~18s per full rotation)
 
 export const EARTH_SHOT_INITIAL_AMMO = 3;
-export const EARTH_SHOT_ANNIHILATIONS_PER_BONUS = 10;
+export const EARTH_SHOT_MAX_AMMO = 5;
+export const EARTH_SHOT_ANNIHILATIONS_PER_BONUS = 1; // player-knocked annihilations per +1 ammo
+export const EARTH_SHOT_MAX_OVERFLOW_SCORE = 500; // bonus score when already at max ammo
 export const EARTH_SHOT_WAVE_SPEED = 720; // px/s
 export const EARTH_SHOT_COOLDOWN = 0.9; // seconds (prevents accidental double-fire)
 

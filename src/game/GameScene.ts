@@ -12,6 +12,8 @@ import {
   EARTH_SHOT_ANNIHILATIONS_PER_BONUS,
   EARTH_SHOT_COOLDOWN,
   EARTH_SHOT_INITIAL_AMMO,
+  EARTH_SHOT_MAX_AMMO,
+  EARTH_SHOT_MAX_OVERFLOW_SCORE,
   EARTH_SHOT_WAVE_SPEED,
   GAME_SIZE,
   GIANT_METEOR_SIZE,
@@ -57,6 +59,7 @@ interface Meteor {
   rotSpeed: number;
   graceTimer: number;
   enteredPlayfield: boolean;
+  knockedByPlayer: boolean;
   sprite: Phaser.GameObjects.Image;
 }
 
@@ -138,6 +141,7 @@ export class GameScene extends Phaser.Scene {
   private gameOverInputDelay = 0;
   private stats = {
     annihilations: 0,
+    playerAnnihilations: 0,
     shatters: 0,
     fractures: 0,
     merges: 0,
@@ -332,6 +336,7 @@ export class GameScene extends Phaser.Scene {
     this.gameOverInputDelay = 0;
     this.stats = {
       annihilations: 0,
+      playerAnnihilations: 0,
       shatters: 0,
       fractures: 0,
       merges: 0,
@@ -675,6 +680,7 @@ export class GameScene extends Phaser.Scene {
       rotSpeed: Phaser.Math.FloatBetween(-1.6, 1.6),
       graceTimer,
       enteredPlayfield: Phaser.Math.Distance.Between(x, y, CENTER_X, CENTER_Y) < PLAYFIELD_RADIUS,
+      knockedByPlayer: false,
       sprite,
     };
     this.meteors.push(meteor);
@@ -789,6 +795,7 @@ export class GameScene extends Phaser.Scene {
           m.vx = fwdX * nextForwardSpeed + perpX * (pushPerp * lateralStrength);
           m.vy = fwdY * nextForwardSpeed + perpY * (pushPerp * lateralStrength);
           m.graceTimer = 0;
+          m.knockedByPlayer = true;
 
           this.spawnBurst(m.x, m.y, 0xfb923c, 7);
           this.shockwaves.push({
@@ -809,6 +816,7 @@ export class GameScene extends Phaser.Scene {
           m.vx += pushDir.x * dv;
           m.vy += pushDir.y * dv;
           m.graceTimer = 0; // Knocked meteor can immediately trigger collisions!
+          m.knockedByPlayer = true;
 
           this.spawnBurst(m.x, m.y, isFullPower ? 0x38f9d7 : 0x7dd3fc, isFullPower ? 16 : 10);
           this.shockwaves.push({
@@ -899,14 +907,27 @@ export class GameScene extends Phaser.Scene {
             const pts = METEOR_SPECS[a.size].baseScore * 3;
             this.score += pts;
             this.stats.annihilations++;
-            if (this.stats.annihilations % EARTH_SHOT_ANNIHILATIONS_PER_BONUS === 0) {
-              this.earthShotAmmo++;
-              this.spawnFloatingText(
-                CENTER_X,
-                CENTER_Y - EARTH_RADIUS - 36,
-                'BONUS! アース弾 +1',
-                '#38f9d7'
-              );
+            if (a.knockedByPlayer || b.knockedByPlayer) {
+              this.stats.playerAnnihilations++;
+              if (this.stats.playerAnnihilations % EARTH_SHOT_ANNIHILATIONS_PER_BONUS === 0) {
+                if (this.earthShotAmmo < EARTH_SHOT_MAX_AMMO) {
+                  this.earthShotAmmo++;
+                  this.spawnFloatingText(
+                    CENTER_X,
+                    CENTER_Y - EARTH_RADIUS - 36,
+                    'BONUS! アース弾 +1',
+                    '#38f9d7'
+                  );
+                } else {
+                  this.score += EARTH_SHOT_MAX_OVERFLOW_SCORE;
+                  this.spawnFloatingText(
+                    CENTER_X,
+                    CENTER_Y - EARTH_RADIUS - 36,
+                    `MAX BONUS! +${EARTH_SHOT_MAX_OVERFLOW_SCORE}`,
+                    '#38f9d7'
+                  );
+                }
+              }
             }
             this.hitstopTimer = 0.045;
             this.cameras.main.shake(120, 0.005);
@@ -1347,11 +1368,15 @@ export class GameScene extends Phaser.Scene {
   private updateHud(): void {
     this.scoreText.setText(`SCORE: ${this.score}`);
     this.hpText.setText(`EARTH HP: ${this.earthHp} / ${EARTH_MAX_HP}`);
-    const dots = this.earthShotAmmo > 0 ? '●'.repeat(Math.min(this.earthShotAmmo, 8)) : '---';
-    const bonusProgress = this.stats.annihilations % EARTH_SHOT_ANNIHILATIONS_PER_BONUS;
+    const filled = '●'.repeat(this.earthShotAmmo);
+    const empty = '○'.repeat(Math.max(0, EARTH_SHOT_MAX_AMMO - this.earthShotAmmo));
     this.earthShotText.setColor(this.earthShotAmmo > 0 ? '#38f9d7' : '#64748b');
+    const bonusSuffix =
+      EARTH_SHOT_ANNIHILATIONS_PER_BONUS > 1
+        ? `  [次ボーナス: ${this.stats.playerAnnihilations % EARTH_SHOT_ANNIHILATIONS_PER_BONUS}/${EARTH_SHOT_ANNIHILATIONS_PER_BONUS}]`
+        : '  [ノック対消滅で+1]';
     this.earthShotText.setText(
-      `アース弾: ${dots} (${this.earthShotAmmo})  [次ボーナス: ${bonusProgress}/${EARTH_SHOT_ANNIHILATIONS_PER_BONUS}]`
+      `アース弾: ${filled}${empty} (${this.earthShotAmmo}/${EARTH_SHOT_MAX_AMMO})${bonusSuffix}`
     );
     const secs = Math.floor(this.elapsedTime);
     const nextLvSec = Math.max(1, Math.ceil(WAVE_LEVEL_DURATION - this.levelElapsed));
