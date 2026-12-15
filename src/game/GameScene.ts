@@ -262,7 +262,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         CENTER_X,
         GAME_SIZE - 16,
-        '[←/→ または A/D] 軌道移動   [Space長押し] チャージ＆ノック弾   [Enter] アース弾   [R] リスタート',
+        '[←/→ or A/D] Orbit   [Hold Space] Knock Shot   [Enter] Earth Pulse   [R] Restart',
         {
           fontFamily: 'sans-serif',
           fontSize: '13px',
@@ -475,7 +475,7 @@ export class GameScene extends Phaser.Scene {
       if (!this.gameOver) this.earthGlobe.clearTint();
     });
     this.spawnBurst(CENTER_X, CENTER_Y, 0x38f9d7, 28);
-    this.spawnFloatingText(CENTER_X, CENTER_Y - EARTH_RADIUS - 22, 'アース弾!', '#38f9d7');
+    this.spawnFloatingText(CENTER_X, CENTER_Y - EARTH_RADIUS - 22, 'EARTH PULSE!', '#38f9d7');
   }
 
   private updateEarthWaves(dt: number): void {
@@ -807,7 +807,7 @@ export class GameScene extends Phaser.Scene {
             alpha: 0.75,
             lineWidth: 2,
           });
-          this.spawnFloatingText(m.x, m.y - m.radius * 0.6, '要フルパワー!', '#fb923c');
+          this.spawnFloatingText(m.x, m.y - m.radius * 0.6, 'FULL CHARGE REQUIRED!', '#fb923c');
         } else {
           const massFactor =
             m.size === GIANT_METEOR_SIZE ? 0.56 : 1 / Math.pow(m.mass, 0.32);
@@ -830,7 +830,7 @@ export class GameScene extends Phaser.Scene {
           });
           if (m.size === GIANT_METEOR_SIZE) {
             this.cameras.main.shake(90, 0.004);
-            this.spawnFloatingText(m.x, m.y - m.radius * 0.6, '押し戻した!', '#38f9d7');
+            this.spawnFloatingText(m.x, m.y - m.radius * 0.6, 'REPELLED!', '#38f9d7');
           }
         }
 
@@ -915,7 +915,7 @@ export class GameScene extends Phaser.Scene {
                   this.spawnFloatingText(
                     CENTER_X,
                     CENTER_Y - EARTH_RADIUS - 36,
-                    'BONUS! アース弾 +1',
+                    'BONUS! EARTH PULSE +1',
                     '#38f9d7'
                   );
                 } else {
@@ -941,7 +941,7 @@ export class GameScene extends Phaser.Scene {
               lineWidth: 4,
             });
             this.spawnBurst(midX, midY, 0x38f9d7, 22);
-            this.spawnFloatingText(midX, midY, `対消滅! +${pts}`, '#38f9d7');
+            this.spawnFloatingText(midX, midY, `ANNIHILATION! +${pts}`, '#38f9d7');
           } else {
             // Low speed -> Merge (speed halved)
             const newSize = Math.min(5, a.size + 1) as MeteorSize;
@@ -962,7 +962,7 @@ export class GameScene extends Phaser.Scene {
               alpha: 0.85,
               lineWidth: 3,
             });
-            this.spawnFloatingText(midX, midY, '融合...', '#fb923c');
+            this.spawnFloatingText(midX, midY, 'MERGED...', '#fb923c');
           }
           break;
         }
@@ -1007,7 +1007,7 @@ export class GameScene extends Phaser.Scene {
             lineWidth: 3,
           });
           this.spawnBurst(midX, midY, 0xfef08a, 18);
-          this.spawnFloatingText(midX, midY, `分解! +${pts}`, '#fef08a');
+          this.spawnFloatingText(midX, midY, `SHATTER! +${pts}`, '#fef08a');
         } else if (relSpeed >= DIFF_SIZE_MED_SPEED) {
           // Medium speed -> Smaller vanishes (chipped), larger splits into 2 smaller pieces
           const pts = Math.round(METEOR_SPECS[small.size].baseScore * 1.5);
@@ -1039,7 +1039,7 @@ export class GameScene extends Phaser.Scene {
             lineWidth: 2.5,
           });
           this.spawnBurst(midX, midY, 0xfbbf24, 14);
-          this.spawnFloatingText(midX, midY, `粉砕! +${pts}`, '#fbbf24');
+          this.spawnFloatingText(midX, midY, `FRACTURE! +${pts}`, '#fbbf24');
         } else {
           // Low speed -> Merge into a larger meteor
           const newSize = Math.min(5, big.size + 1) as MeteorSize;
@@ -1127,8 +1127,8 @@ export class GameScene extends Phaser.Scene {
     this.gameOverDetailText.setText(
       [
         `SCORE: ${this.score}   TIME: ${secs}s   CYCLE ${this.cycle} - LV ${this.level}`,
-        `対消滅: ${this.stats.annihilations}   分解: ${this.stats.shatters}   粉砕: ${this.stats.fractures}`,
-        `弾き返し: ${this.stats.deflected}   融合発生: ${this.stats.merges}`,
+        `ANNIHILATIONS: ${this.stats.annihilations}   SHATTERS: ${this.stats.shatters}   FRACTURES: ${this.stats.fractures}`,
+        `DEFLECTED: ${this.stats.deflected}   MERGES: ${this.stats.merges}`,
       ].join('\n')
     );
     this.gameOverContainer.setVisible(true);
@@ -1373,15 +1373,15 @@ export class GameScene extends Phaser.Scene {
     this.earthShotText.setColor(this.earthShotAmmo > 0 ? '#38f9d7' : '#64748b');
     const bonusSuffix =
       EARTH_SHOT_ANNIHILATIONS_PER_BONUS > 1
-        ? `  [次ボーナス: ${this.stats.playerAnnihilations % EARTH_SHOT_ANNIHILATIONS_PER_BONUS}/${EARTH_SHOT_ANNIHILATIONS_PER_BONUS}]`
-        : '  [ノック対消滅で+1]';
+        ? `  [NEXT: ${this.stats.playerAnnihilations % EARTH_SHOT_ANNIHILATIONS_PER_BONUS}/${EARTH_SHOT_ANNIHILATIONS_PER_BONUS}]`
+        : '  [+1 ON KNOCK ANNIHILATION]';
     this.earthShotText.setText(
-      `アース弾: ${filled}${empty} (${this.earthShotAmmo}/${EARTH_SHOT_MAX_AMMO})${bonusSuffix}`
+      `EARTH PULSE: ${filled}${empty} (${this.earthShotAmmo}/${EARTH_SHOT_MAX_AMMO})${bonusSuffix}`
     );
     const secs = Math.floor(this.elapsedTime);
     const nextLvSec = Math.max(1, Math.ceil(WAVE_LEVEL_DURATION - this.levelElapsed));
     this.statusText.setText(
-      `CYCLE ${this.cycle}  LV ${this.level}/${WAVE_MAX_LEVEL}  (NEXT: ${nextLvSec}s)\nTIME: ${secs}s  対消滅: ${this.stats.annihilations}  分解: ${this.stats.shatters}  粉砕: ${this.stats.fractures}`
+      `CYCLE ${this.cycle}  LV ${this.level}/${WAVE_MAX_LEVEL}  (NEXT: ${nextLvSec}s)\nTIME: ${secs}s  ANNIH: ${this.stats.annihilations}  SHATTER: ${this.stats.shatters}  FRACT: ${this.stats.fractures}`
     );
   }
 }

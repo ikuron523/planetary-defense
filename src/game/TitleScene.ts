@@ -68,7 +68,7 @@ export class TitleScene extends Phaser.Scene {
       .setDepth(10);
 
     this.add
-      .text(CENTER_X, 232, 'ノック弾で隕石の軌道を操り、地球を守り抜け', {
+      .text(CENTER_X, 232, 'Deflect incoming meteors and defend Earth', {
         fontFamily: 'sans-serif',
         fontSize: '18px',
         color: '#93c5fd',
@@ -121,11 +121,11 @@ export class TitleScene extends Phaser.Scene {
     this.add
       .text(
         CENTER_X,
-        GAME_SIZE - 115,
+        GAME_SIZE - 122,
         [
-          '【操作方法】',
-          '← / →（または A / D）：円軌道移動    Space 長押し：チャージ＆ノック弾    Enter：必殺技「アース弾」',
-          '【ヒント】同サイズの高速衝突で「対消滅」！  赤いリングの超巨大隕石はフルパワーで押し戻そう',
+          'CONTROLS',
+          '[←/→ or A/D] Orbit    [Hold Space] Charge & Fire Knock Shot    [Enter] Earth Pulse',
+          'TIP: Slam same-size meteors at high speed to ANNIHILATE! Full charge stops giant meteors.',
         ].join('\n'),
         {
           fontFamily: 'sans-serif',
@@ -135,6 +135,16 @@ export class TitleScene extends Phaser.Scene {
           lineSpacing: 8,
         }
       )
+      .setOrigin(0.5)
+      .setDepth(10);
+
+    // Subtle NASA credit
+    this.add
+      .text(CENTER_X, GAME_SIZE - 26, 'Earth texture: NASA Visible Earth (Blue Marble)', {
+        fontFamily: 'sans-serif',
+        fontSize: '11px',
+        color: '#4e6385',
+      })
       .setOrigin(0.5)
       .setDepth(10);
   }
