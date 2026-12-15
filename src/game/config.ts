@@ -65,7 +65,45 @@ export const DIFF_SIZE_HIGH_SPEED = 205;
 export const DIFF_SIZE_MED_SPEED = 105;
 
 export const SPAWN_GRACE_TIME = 0.18; // seconds newly created fragments ignore re-collision
-export const SPAWN_INITIAL_INTERVAL = 2.4; // seconds
-export const SPAWN_MIN_INTERVAL = 0.85; // seconds
 export const SPAWN_RADIUS = PLAYFIELD_RADIUS + 42;
 export const DESPAWN_RADIUS = PLAYFIELD_RADIUS + 95;
+
+// Wave / Cycle progression
+export const WAVE_LEVEL_DURATION = 30; // seconds per level
+export const WAVE_MAX_LEVEL = 6; // Lv.1..6 per cycle
+export const CYCLE_CLEAR_HP_BONUS = 15; // HP restored upon clearing Lv.6 -> next Cycle Lv.1
+
+export interface LevelWaveConfig {
+  spawnRate: number; // expected spawn events per second
+  burstChance: number; // probability that a spawn event produces 2–3 meteors at once
+  maxMeteors: number; // max concurrent meteors for new spawns
+}
+
+export const LEVEL_WAVE_TABLE: Record<number, LevelWaveConfig> = {
+  1: { spawnRate: 0.42, burstChance: 0.08, maxMeteors: 7 },
+  2: { spawnRate: 0.56, burstChance: 0.14, maxMeteors: 9 },
+  3: { spawnRate: 0.72, burstChance: 0.20, maxMeteors: 11 },
+  4: { spawnRate: 0.90, burstChance: 0.26, maxMeteors: 13 },
+  5: { spawnRate: 1.10, burstChance: 0.32, maxMeteors: 15 },
+  6: { spawnRate: 1.32, burstChance: 0.38, maxMeteors: 18 },
+};
+
+export const SPAWN_MIN_GAP = 0.32; // minimum seconds between spawn events
+export const SPAWN_MAX_SILENT_TIME = 3.5; // force a spawn if silent this long
+
+// Monotonically increasing difficulty per cycle (cycle starts at 1, never decreases)
+export const CYCLE_DIFFICULTY = {
+  giantChanceBase: 0.06,
+  giantChanceStep: 0.04,
+  giantChanceMax: 0.26,
+  maxGiantsBase: 1,
+  maxGiantsMax: 3,
+
+  maxSpeedScaleBase: 1.0,
+  maxSpeedScaleStep: 0.14,
+  maxSpeedScaleMax: 1.85,
+
+  earthTargetRateBase: 0.35,
+  earthTargetRateStep: 0.12,
+  earthTargetRateMax: 0.85,
+};

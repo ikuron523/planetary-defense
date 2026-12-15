@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import {
   CENTER_X,
   CENTER_Y,
+  CYCLE_CLEAR_HP_BONUS,
+  CYCLE_DIFFICULTY,
   DESPAWN_RADIUS,
   DIFF_SIZE_HIGH_SPEED,
   DIFF_SIZE_MED_SPEED,
@@ -25,6 +27,7 @@ import {
   KNOCK_MIN_ARC_RADIUS,
   KNOCK_MIN_IMPULSE,
   KNOCK_MIN_SPEED,
+  LEVEL_WAVE_TABLE,
   METEOR_SPECS,
   METEOR_SPEED_TABLE,
   MeteorSize,
@@ -33,9 +36,11 @@ import {
   SHIP_ORBIT_RADIUS,
   SHIP_ORBIT_SPEED,
   SPAWN_GRACE_TIME,
-  SPAWN_INITIAL_INTERVAL,
-  SPAWN_MIN_INTERVAL,
+  SPAWN_MAX_SILENT_TIME,
+  SPAWN_MIN_GAP,
   SPAWN_RADIUS,
+  WAVE_LEVEL_DURATION,
+  WAVE_MAX_LEVEL,
 } from './config';
 import { EarthGlobe } from './EarthGlobe';
 import { createPlaceholderTextures } from './textures';
@@ -124,7 +129,10 @@ export class GameScene extends Phaser.Scene {
   private earthShotCooldown = 0;
   private score = 0;
   private elapsedTime = 0;
-  private spawnTimer = 1.0;
+  private cycle = 1;
+  private level = 1;
+  private levelElapsed = 0;
+  private timeSinceLastSpawn = 0;
   private hitstopTimer = 0;
   private gameOver = false;
   private gameOverInputDelay = 0;
@@ -315,7 +323,10 @@ export class GameScene extends Phaser.Scene {
     this.earthShotCooldown = 0;
     this.score = 0;
     this.elapsedTime = 0;
-    this.spawnTimer = 0.6;
+    this.cycle = 1;
+    this.level = 1;
+    this.levelElapsed = 0;
+    this.timeSinceLastSpawn = 0;
     this.hitstopTimer = 0;
     this.gameOver = false;
     this.gameOverInputDelay = 0;
@@ -365,6 +376,7 @@ export class GameScene extends Phaser.Scene {
 
     this.elapsedTime += dt;
     this.earthGlobe.update(dt);
+    this.updateWaveProgression(dt);
     this.updateShip(dt);
     this.updateSpawner(dt);
     this.updateKnockShots(dt);
@@ -500,32 +512,136 @@ export class GameScene extends Phaser.Scene {
     this.earthWaves = this.earthWaves.filter((w) => w.radius < w.maxRadius);
   }
 
-  private updateSpawner(dt: number): void {
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0) {
-      this.spawnRandomMeteor();
-      const difficulty = Math.min(1, this.elapsedTime / 140);
-      const baseInterval = Phaser.Math.Linear(SPAWN_INITIAL_INTERVAL, SPAWN_MIN_INTERVAL, difficulty);
-      this.spawnTimer = baseInterval * Phaser.Math.FloatBetween(0.8, 1.2);
+  private updateWaveProgression(dt: number): void {
+    this.levelElapsed += dt;
+    while (this.levelElapsed >= WAVE_LEVEL_DURATION) {
+      this.levelElapsed -= WAVE_LEVEL_DURATION;
+      if (this.level < WAVE_MAX_LEVEL) {
+        this.level++;
+        this.showWaveBanner(`LEVEL ${this.level}`, '#60a5fa');
+      } else {
+        this.level = 1;
+        this.cycle++;
+        const healed = Math.min(EARTH_MAX_HP - this.earthHp, CYCLE_CLEAR_HP_BONUS);
+        this.earthHp += healed;
+        const sub = healed > 0 ? `EARTH HP +${healed}` : 'EARTH HP MAX';
+        this.showWaveBanner(`CYCLE ${this.cycle} START!`, '#38f9d7', sub);
+      }
     }
   }
 
-  private spawnRandomMeteor(forcedSize?: MeteorSize): void {
-    const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+  private showWaveBanner(title: string, color: string, subtitle?: string): void {
+    const label = subtitle ? `${title}\n${subtitle}` : title;
+    const txt = this.add
+      .text(CENTER_X, 132, label, {
+        fontFamily: 'monospace',
+        fontSize: '30px',
+        fontStyle: 'bold',
+        color,
+        stroke: '#060914',
+        strokeThickness: 6,
+        align: 'center',
+        lineSpacing: 6,
+      })
+      .setOrigin(0.5)
+      .setDepth(15)
+      .setAlpha(0)
+      .setScale(0.85);
+
+    this.tweens.add({
+      targets: txt,
+      alpha: 1,
+      scale: 1,
+      duration: 240,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: txt,
+          alpha: 0,
+          y: 112,
+          delay: 1150,
+          duration: 450,
+          ease: 'Cubic.easeIn',
+          onComplete: () => txt.destroy(),
+        });
+      },
+    });
+  }
+
+  private updateSpawner(dt: number): void {
+    this.timeSinceLastSpawn += dt;
+    const waveCfg = LEVEL_WAVE_TABLE[this.level] ?? LEVEL_WAVE_TABLE[1];
+
+    if (this.meteors.length >= waveCfg.maxMeteors) return;
+    if (this.timeSinceLastSpawn < SPAWN_MIN_GAP) return;
+
+    const spawnProb = 1 - Math.exp(-waveCfg.spawnRate * dt);
+    const forced = this.timeSinceLastSpawn >= SPAWN_MAX_SILENT_TIME;
+
+    if (forced || Math.random() < spawnProb) {
+      this.timeSinceLastSpawn = 0;
+
+      let burstCount = 1;
+      if (Math.random() < waveCfg.burstChance) {
+        burstCount = Math.random() < 0.7 ? 2 : 3;
+      }
+      const capacity = waveCfg.maxMeteors - this.meteors.length;
+      const count = Math.min(burstCount, capacity);
+
+      const baseAngle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+      for (let i = 0; i < count; i++) {
+        // Space burst meteors cleanly around the perimeter so they don't overlap on spawn
+        const ang =
+          count === 1
+            ? baseAngle
+            : baseAngle + (i / count) * Math.PI * 2 + Phaser.Math.FloatBetween(-0.35, 0.35);
+        this.spawnRandomMeteor(undefined, ang);
+      }
+    }
+  }
+
+  private spawnRandomMeteor(forcedSize?: MeteorSize, forcedAngle?: number): void {
+    const angle = forcedAngle ?? Phaser.Math.FloatBetween(0, Math.PI * 2);
     const x = CENTER_X + Math.cos(angle) * SPAWN_RADIUS;
     const y = CENTER_Y + Math.sin(angle) * SPAWN_RADIUS;
 
-    // Aim roughly toward Earth with slight offset so trajectories cross naturally
-    const aimNoise = Phaser.Math.FloatBetween(-90, 90);
+    const cycleIndex = this.cycle - 1;
+    const giantChance = Math.min(
+      CYCLE_DIFFICULTY.giantChanceMax,
+      CYCLE_DIFFICULTY.giantChanceBase + cycleIndex * CYCLE_DIFFICULTY.giantChanceStep
+    );
+    const maxGiants = Math.min(
+      CYCLE_DIFFICULTY.maxGiantsMax,
+      CYCLE_DIFFICULTY.maxGiantsBase + cycleIndex
+    );
+    const maxSpeedScale = Math.min(
+      CYCLE_DIFFICULTY.maxSpeedScaleMax,
+      CYCLE_DIFFICULTY.maxSpeedScaleBase + cycleIndex * CYCLE_DIFFICULTY.maxSpeedScaleStep
+    );
+    const earthTargetRate = Math.min(
+      CYCLE_DIFFICULTY.earthTargetRateMax,
+      CYCLE_DIFFICULTY.earthTargetRateBase + cycleIndex * CYCLE_DIFFICULTY.earthTargetRateStep
+    );
+
+    // Direct Earth-targeting vs off-center trajectory
+    let aimNoise: number;
+    if (Math.random() < earthTargetRate) {
+      aimNoise = Phaser.Math.FloatBetween(-EARTH_RADIUS * 0.8, EARTH_RADIUS * 0.8);
+    } else {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      aimNoise = side * Phaser.Math.FloatBetween(EARTH_RADIUS + 55, EARTH_RADIUS + 185);
+    }
     const targetX = CENTER_X + Math.cos(angle + Math.PI / 2) * aimNoise;
     const targetY = CENTER_Y + Math.sin(angle + Math.PI / 2) * aimNoise;
     const dir = new Phaser.Math.Vector2(targetX - x, targetY - y).normalize();
 
     let size: MeteorSize = forcedSize ?? 2;
     if (!forcedSize) {
+      const currentGiants = this.meteors.filter((m) => m.size === GIANT_METEOR_SIZE).length;
+      const canSpawnGiant =
+        currentGiants < maxGiants && (this.cycle > 1 || this.elapsedTime >= 8);
       const r = Math.random();
-      const canSpawnGiant = this.elapsedTime >= 8;
-      if (canSpawnGiant && r < 0.11) size = GIANT_METEOR_SIZE;
+      if (canSpawnGiant && r < giantChance) size = GIANT_METEOR_SIZE;
       else if (r < 0.28) size = 1;
       else if (r < 0.60) size = 2;
       else if (r < 0.85) size = 3;
@@ -533,7 +649,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     const speedRange = METEOR_SPEED_TABLE[size];
-    const baseSpeed = Phaser.Math.FloatBetween(speedRange.min, speedRange.max);
+    const baseSpeed = Phaser.Math.FloatBetween(speedRange.min, speedRange.max * maxSpeedScale);
     this.createMeteor(size, x, y, dir.x * baseSpeed, dir.y * baseSpeed, 0);
   }
 
@@ -989,7 +1105,7 @@ export class GameScene extends Phaser.Scene {
     const secs = Math.floor(this.elapsedTime);
     this.gameOverDetailText.setText(
       [
-        `SCORE: ${this.score}   TIME: ${secs}s`,
+        `SCORE: ${this.score}   TIME: ${secs}s   CYCLE ${this.cycle} - LV ${this.level}`,
         `対消滅: ${this.stats.annihilations}   分解: ${this.stats.shatters}   粉砕: ${this.stats.fractures}`,
         `弾き返し: ${this.stats.deflected}   融合発生: ${this.stats.merges}`,
       ].join('\n')
@@ -1058,9 +1174,41 @@ export class GameScene extends Phaser.Scene {
     const fx = this.fxGraphics;
     fx.clear();
 
-    // Meteor speed aura + giant meteor threat ring
+    // Meteor speed aura + giant meteor threat ring + direct Earth-hit trajectory warning
     for (const m of this.meteors) {
       const speed = Math.hypot(m.vx, m.vy);
+      if (speed > 1) {
+        const ux = m.vx / speed;
+        const uy = m.vy / speed;
+        const toEarthX = CENTER_X - m.x;
+        const toEarthY = CENTER_Y - m.y;
+        const proj = toEarthX * ux + toEarthY * uy;
+        if (proj > 0) {
+          const perpDist = Math.abs(toEarthX * uy - toEarthY * ux);
+          if (perpDist <= EARTH_RADIUS + m.radius) {
+            const distToEarth = Math.hypot(toEarthX, toEarthY);
+            const proximity = Phaser.Math.Clamp(1 - distToEarth / PLAYFIELD_RADIUS, 0, 1);
+            const warnAlpha = 0.16 + proximity * 0.28;
+            const warnColor = m.size === GIANT_METEOR_SIZE ? 0xff5252 : 0xfb7185;
+            const lineLen = Math.min(95, Math.max(0, proj - EARTH_RADIUS));
+            const startOffset = m.radius + 5;
+            if (lineLen > startOffset + 6) {
+              fx.lineStyle(m.size === GIANT_METEOR_SIZE ? 2 : 1.4, warnColor, warnAlpha);
+              // Short dashed trajectory hint toward Earth
+              const dash = 10;
+              const gap = 8;
+              for (let d = startOffset; d < lineLen; d += dash + gap) {
+                const dEnd = Math.min(d + dash, lineLen);
+                fx.beginPath();
+                fx.moveTo(m.x + ux * d, m.y + uy * d);
+                fx.lineTo(m.x + ux * dEnd, m.y + uy * dEnd);
+                fx.strokePath();
+              }
+            }
+          }
+        }
+      }
+
       if (m.size === GIANT_METEOR_SIZE) {
         fx.lineStyle(2.5, 0xff5252, 0.55);
         fx.strokeCircle(m.x, m.y, m.radius + 6);
@@ -1206,8 +1354,9 @@ export class GameScene extends Phaser.Scene {
       `アース弾: ${dots} (${this.earthShotAmmo})  [次ボーナス: ${bonusProgress}/${EARTH_SHOT_ANNIHILATIONS_PER_BONUS}]`
     );
     const secs = Math.floor(this.elapsedTime);
+    const nextLvSec = Math.max(1, Math.ceil(WAVE_LEVEL_DURATION - this.levelElapsed));
     this.statusText.setText(
-      `TIME: ${secs}s\n対消滅: ${this.stats.annihilations}  分解: ${this.stats.shatters}  粉砕: ${this.stats.fractures}`
+      `CYCLE ${this.cycle}  LV ${this.level}/${WAVE_MAX_LEVEL}  (NEXT: ${nextLvSec}s)\nTIME: ${secs}s  対消滅: ${this.stats.annihilations}  分解: ${this.stats.shatters}  粉砕: ${this.stats.fractures}`
     );
   }
 }
