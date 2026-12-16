@@ -5,6 +5,7 @@ import {
   EARTH_RADIUS,
   GAME_SIZE,
   PLAYFIELD_RADIUS,
+  SHIP_DISPLAY_SIZE,
   SHIP_ORBIT_RADIUS,
 } from './config';
 import { EarthGlobe } from './EarthGlobe';
@@ -22,6 +23,15 @@ export class TitleScene extends Phaser.Scene {
   preload(): void {
     if (!this.textures.exists('earth-map')) {
       this.load.image('earth-map', 'assets/earth-map.png');
+    }
+    if (!this.textures.exists('ship')) {
+      this.load.image('ship', 'assets/ship.png');
+    }
+    for (let s = 1; s <= 5; s++) {
+      const key = `meteor-${s}`;
+      if (!this.textures.exists(key)) {
+        this.load.image(key, `assets/${key}.png`);
+      }
     }
   }
 
@@ -51,6 +61,7 @@ export class TitleScene extends Phaser.Scene {
     this.earthGlobe = new EarthGlobe(this, CENTER_X, CENTER_Y, EARTH_RADIUS, 2);
     this.shipSprite = this.add
       .image(CENTER_X, CENTER_Y - SHIP_ORBIT_RADIUS, 'ship')
+      .setDisplaySize(SHIP_DISPLAY_SIZE, SHIP_DISPLAY_SIZE)
       .setDepth(3)
       .setAlpha(0.95);
 

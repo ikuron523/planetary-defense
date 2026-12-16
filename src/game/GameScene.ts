@@ -35,6 +35,7 @@ import {
   MeteorSize,
   PLAYFIELD_RADIUS,
   SAME_SIZE_ANNIHILATE_SPEED,
+  SHIP_DISPLAY_SIZE,
   SHIP_ORBIT_RADIUS,
   SHIP_ORBIT_SPEED,
   SPAWN_GRACE_TIME,
@@ -178,6 +179,15 @@ export class GameScene extends Phaser.Scene {
     if (!this.textures.exists('earth-map')) {
       this.load.image('earth-map', 'assets/earth-map.png');
     }
+    if (!this.textures.exists('ship')) {
+      this.load.image('ship', 'assets/ship.png');
+    }
+    for (let s = 1; s <= 5; s++) {
+      const key = `meteor-${s}`;
+      if (!this.textures.exists(key)) {
+        this.load.image(key, `assets/${key}.png`);
+      }
+    }
   }
 
   create(): void {
@@ -187,7 +197,10 @@ export class GameScene extends Phaser.Scene {
     this.drawBackground();
 
     this.earthGlobe = new EarthGlobe(this, CENTER_X, CENTER_Y, EARTH_RADIUS, 2);
-    this.shipSprite = this.add.image(CENTER_X, CENTER_Y - SHIP_ORBIT_RADIUS, 'ship').setDepth(4);
+    this.shipSprite = this.add
+      .image(CENTER_X, CENTER_Y - SHIP_ORBIT_RADIUS, 'ship')
+      .setDisplaySize(SHIP_DISPLAY_SIZE, SHIP_DISPLAY_SIZE)
+      .setDepth(4);
 
     this.fxGraphics = this.add.graphics().setDepth(3);
     this.overlayGraphics = this.add.graphics().setDepth(5);
@@ -718,7 +731,11 @@ export class GameScene extends Phaser.Scene {
     graceTimer: number
   ): Meteor {
     const spec = METEOR_SPECS[size];
-    const sprite = this.add.image(x, y, `meteor-${size}`).setDepth(2);
+    const displaySize = spec.radius * 2.12;
+    const sprite = this.add
+      .image(x, y, `meteor-${size}`)
+      .setDisplaySize(displaySize, displaySize)
+      .setDepth(2);
     const meteor: Meteor = {
       id: this.nextEntityId++,
       size,
@@ -1396,7 +1413,7 @@ export class GameScene extends Phaser.Scene {
       ov.arc(
         this.shipSprite.x,
         this.shipSprite.y,
-        24,
+        29,
         fireAngle - Math.PI * this.chargeAmount,
         fireAngle + Math.PI * this.chargeAmount
       );
@@ -1408,7 +1425,7 @@ export class GameScene extends Phaser.Scene {
       ov.arc(
         this.shipSprite.x,
         this.shipSprite.y,
-        24,
+        29,
         -Math.PI / 2,
         -Math.PI / 2 + Math.PI * 2 * cdRatio
       );

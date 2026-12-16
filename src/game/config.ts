@@ -18,6 +18,7 @@ const DEG_TO_RAD = Math.PI / 180;
 
 export const SHIP_ORBIT_RADIUS = 100;
 export const SHIP_ORBIT_SPEED = 2.5; // rad/s
+export const SHIP_DISPLAY_SIZE = 48; // px
 
 export const KNOCK_CHARGE_TIME = 0.85; // seconds to reach 100% charge
 export const KNOCK_FULL_CHARGE_THRESHOLD = 0.95; // charge ratio required to stop a giant meteor
