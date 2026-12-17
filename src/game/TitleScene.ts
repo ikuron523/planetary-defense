@@ -88,9 +88,9 @@ export class TitleScene extends Phaser.Scene {
       .setDepth(10);
 
     // Game Start button
-    const btnY = CENTER_Y + 210;
+    const btnY = CENTER_Y + 185;
     const btnBg = this.add
-      .rectangle(CENTER_X, btnY, 270, 62, 0x1d4ed8, 0.92)
+      .rectangle(CENTER_X, btnY, 270, 58, 0x1d4ed8, 0.92)
       .setStrokeStyle(2, 0x66f0ff, 1)
       .setInteractive({ useHandCursor: true })
       .setDepth(10);
@@ -121,11 +121,46 @@ export class TitleScene extends Phaser.Scene {
     });
     btnBg.on('pointerdown', startGame);
 
-    // Keyboard shortcuts to start (delayed slightly so key presses from Game Over do not bleed through)
+    // How to Play (Interactive Demo) button
+    const demoY = CENTER_Y + 252;
+    const demoBg = this.add
+      .rectangle(CENTER_X, demoY, 270, 46, 0x0f172a, 0.9)
+      .setStrokeStyle(1.5, 0x38f9d7, 0.9)
+      .setInteractive({ useHandCursor: true })
+      .setDepth(10);
+
+    const demoText = this.add
+      .text(CENTER_X, demoY, 'HOW TO PLAY (DEMO)', {
+        fontFamily: 'monospace',
+        fontSize: '18px',
+        fontStyle: 'bold',
+        color: '#38f9d7',
+      })
+      .setOrigin(0.5)
+      .setDepth(11);
+
+    const startDemo = () => {
+      this.scene.start('DemoScene');
+    };
+
+    demoBg.on('pointerover', () => {
+      demoBg.setFillStyle(0x1e293b, 1);
+      demoBg.setScale(1.04);
+      demoText.setScale(1.04);
+    });
+    demoBg.on('pointerout', () => {
+      demoBg.setFillStyle(0x0f172a, 0.9);
+      demoBg.setScale(1);
+      demoText.setScale(1);
+    });
+    demoBg.on('pointerdown', startDemo);
+
+    // Keyboard shortcuts (delayed slightly so key presses from Game Over/Demo do not bleed through)
     this.time.delayedCall(250, () => {
       const kb = this.input.keyboard!;
       kb.once('keydown-ENTER', startGame);
       kb.once('keydown-SPACE', startGame);
+      kb.once('keydown-H', startDemo);
     });
 
     // Controls & brief rules
