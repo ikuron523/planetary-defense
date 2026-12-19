@@ -110,3 +110,10 @@ export const CYCLE_DIFFICULTY = {
   earthTargetRateStep: 0.12,
   earthTargetRateMax: 0.85,
 };
+
+// BGM tracks (add more entries to rotate tracks as cycles advance)
+export const BGM_TRACKS: ReadonlyArray<{ key: string; path: string }> = [
+  { key: 'bgm-1', path: 'assets/planetarydefense-1.wav' },
+];
+export const BGM_CYCLES_PER_TRACK = 2; // switch track every N cycles when multiple tracks exist
+export const BGM_VOLUME = 0.45;

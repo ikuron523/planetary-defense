@@ -1,5 +1,8 @@
 import Phaser from 'phaser';
 import {
+  BGM_CYCLES_PER_TRACK,
+  BGM_TRACKS,
+  BGM_VOLUME,
   CENTER_X,
   CENTER_Y,
   CYCLE_CLEAR_HP_BONUS,
@@ -150,6 +153,10 @@ export class GameScene extends Phaser.Scene {
     deflected: 0,
   };
 
+  // Audio
+  private bgm: Phaser.Sound.BaseSound | null = null;
+  private currentBgmKey: string | null = null;
+
   // Input keys
   private keys!: {
     a: Phaser.Input.Keyboard.Key;
@@ -158,6 +165,7 @@ export class GameScene extends Phaser.Scene {
     right: Phaser.Input.Keyboard.Key;
     space: Phaser.Input.Keyboard.Key;
     p: Phaser.Input.Keyboard.Key;
+    m: Phaser.Input.Keyboard.Key;
     r: Phaser.Input.Keyboard.Key;
     enter: Phaser.Input.Keyboard.Key;
   };
@@ -188,10 +196,19 @@ export class GameScene extends Phaser.Scene {
         this.load.image(key, `assets/${key}.png`);
       }
     }
+    for (const track of BGM_TRACKS) {
+      if (!this.cache.audio.exists(track.key)) {
+        this.load.audio(track.key, track.path);
+      }
+    }
   }
 
   create(): void {
     createPlaceholderTextures(this);
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.stopBgm();
+    });
 
     this.bgGraphics = this.add.graphics();
     this.drawBackground();
@@ -244,6 +261,7 @@ export class GameScene extends Phaser.Scene {
       right: kb.addKey(Phaser.Input.Keyboard.KeyCodes.RIGHT),
       space: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
       p: kb.addKey(Phaser.Input.Keyboard.KeyCodes.P),
+      m: kb.addKey(Phaser.Input.Keyboard.KeyCodes.M),
       r: kb.addKey(Phaser.Input.Keyboard.KeyCodes.R),
       enter: kb.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER),
     };
@@ -279,7 +297,7 @@ export class GameScene extends Phaser.Scene {
       .text(
         CENTER_X,
         GAME_SIZE - 16,
-        '[←/→ or A/D] Orbit   [Hold Space] Knock Shot   [Enter] Earth Pulse   [P] Pause   [R] Restart',
+        '[←/→ or A/D] Orbit   [Hold Space] Knock Shot   [Enter] Earth Pulse   [P] Pause   [M] Mute   [R] Restart',
         {
           fontFamily: 'sans-serif',
           fontSize: '13px',
@@ -391,6 +409,7 @@ export class GameScene extends Phaser.Scene {
     this.gameOverContainer.setVisible(false);
     this.updateShipTransform();
     this.updateHud();
+    this.playBgmForCycle(this.cycle, true);
 
     // Spawn 2 initial meteors so the player has immediate targets
     this.spawnRandomMeteor(2);
@@ -410,6 +429,10 @@ export class GameScene extends Phaser.Scene {
         this.scene.start('TitleScene');
       }
       return;
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(this.keys.m)) {
+      this.sound.mute = !this.sound.mute;
     }
 
     if (Phaser.Input.Keyboard.JustDown(this.keys.p)) {
@@ -575,10 +598,47 @@ export class GameScene extends Phaser.Scene {
     this.time.paused = this.paused;
     if (this.paused) {
       this.tweens.pauseAll();
+      this.bgm?.pause();
     } else {
       this.tweens.resumeAll();
+      this.bgm?.resume();
     }
     this.pauseContainer.setVisible(this.paused);
+  }
+
+  private playBgmForCycle(cycle: number, forceRestart = false): void {
+    if (BGM_TRACKS.length === 0) return;
+    const trackIdx = Math.floor((cycle - 1) / BGM_CYCLES_PER_TRACK) % BGM_TRACKS.length;
+    const trackKey = BGM_TRACKS[trackIdx].key;
+    if (!this.cache.audio.exists(trackKey)) return;
+
+    if (!forceRestart && this.currentBgmKey === trackKey && this.bgm?.isPlaying) {
+      return;
+    }
+
+    this.stopBgm();
+    this.currentBgmKey = trackKey;
+    const sound = this.sound.add(trackKey, { loop: true, volume: BGM_VOLUME });
+    this.bgm = sound;
+
+    if (this.sound.locked) {
+      this.sound.once(Phaser.Sound.Events.UNLOCKED, () => {
+        if (this.bgm === sound && !this.gameOver && !this.paused) {
+          sound.play();
+        }
+      });
+    } else {
+      sound.play();
+    }
+  }
+
+  private stopBgm(): void {
+    if (this.bgm) {
+      this.bgm.stop();
+      this.bgm.destroy();
+      this.bgm = null;
+    }
+    this.currentBgmKey = null;
   }
 
   private updateWaveProgression(dt: number): void {
@@ -595,6 +655,7 @@ export class GameScene extends Phaser.Scene {
         this.earthHp += healed;
         const sub = healed > 0 ? `EARTH HP +${healed}` : 'EARTH HP MAX';
         this.showWaveBanner(`CYCLE ${this.cycle} START!`, '#38f9d7', sub);
+        this.playBgmForCycle(this.cycle);
       }
     }
   }
@@ -1190,6 +1251,7 @@ export class GameScene extends Phaser.Scene {
   private triggerGameOver(): void {
     this.gameOver = true;
     this.gameOverInputDelay = 0.4;
+    this.stopBgm();
     this.earthGlobe.setTint(0x7f1d1d);
     const secs = Math.floor(this.elapsedTime);
     this.gameOverDetailText.setText(

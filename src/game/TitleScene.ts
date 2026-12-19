@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import {
+  BGM_TRACKS,
   CENTER_X,
   CENTER_Y,
   EARTH_RADIUS,
@@ -31,6 +32,11 @@ export class TitleScene extends Phaser.Scene {
       const key = `meteor-${s}`;
       if (!this.textures.exists(key)) {
         this.load.image(key, `assets/${key}.png`);
+      }
+    }
+    for (const track of BGM_TRACKS) {
+      if (!this.cache.audio.exists(track.key)) {
+        this.load.audio(track.key, track.path);
       }
     }
   }
