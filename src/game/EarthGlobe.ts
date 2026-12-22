@@ -10,6 +10,8 @@ uniform vec2 resolution;
 uniform sampler2D iChannel0;
 uniform float uRotation;
 uniform vec3 uTint;
+uniform float uBurn;
+uniform float uDesaturate;
 
 varying vec2 fragCoord;
 
@@ -22,12 +24,13 @@ void main() {
   vec2 sp = p / GLOBE_RATIO;
   float r = length(sp);
 
-  // Luminous outer atmosphere halo
+  // Luminous outer atmosphere halo (shifts to fiery red on burn, faint gray when dead)
   if (r > 1.0) {
-    float halo = exp(-(r - 1.0) * 5.2) * 0.78;
+    float halo = exp(-(r - 1.0) * 5.2) * (0.78 * (1.0 - uDesaturate * 0.65) + uBurn * 0.35);
     float edgeFade = 1.0 - smoothstep(1.18, 1.28, r);
     float a = halo * edgeFade;
-    vec3 glowCol = vec3(0.30, 0.74, 1.0) * uTint;
+    vec3 baseGlow = mix(vec3(0.30, 0.74, 1.0), vec3(0.45, 0.47, 0.50), uDesaturate);
+    vec3 glowCol = mix(baseGlow, vec3(1.0, 0.16, 0.06), uBurn) * uTint;
     gl_FragColor = vec4(glowCol * a, a);
     return;
   }
@@ -59,15 +62,24 @@ void main() {
   vec3 halfVec = normalize(lightDir + viewDir);
   float diff = max(dot(n, lightDir), 0.0);
   float shade = 0.50 + 0.78 * pow(diff, 0.72);
-  float spec = pow(max(dot(n, halfVec), 0.0), 18.0) * 0.22;
+  float spec = pow(max(dot(n, halfVec), 0.0), 18.0) * 0.22 * (1.0 - uDesaturate);
   vec3 col = texCol * shade + vec3(0.75, 0.90, 1.0) * spec;
 
   // Radiant Fresnel atmosphere rim highlight
   float rim = pow(1.0 - z, 2.6);
-  col += vec3(0.32, 0.78, 1.0) * rim * (0.72 + 0.45 * diff);
+  vec3 rimColor = mix(vec3(0.32, 0.78, 1.0), vec3(0.45, 0.46, 0.48), uDesaturate);
+  col += rimColor * rim * (0.72 + 0.45 * diff) * (1.0 - uDesaturate * 0.6);
+
+  // Desaturate into lifeless ash-gray planet
+  float gray = dot(col, vec3(0.299, 0.587, 0.114)) * 0.62;
+  col = mix(col, vec3(gray), uDesaturate);
+
+  // Fiery crimson burn overlay during collapse
+  vec3 burnCol = vec3(1.15, 0.14 + 0.22 * diff, 0.04) * (0.75 + 0.45 * shade) + vec3(1.0, 0.25, 0.08) * rim * 0.8;
+  col = mix(col, burnCol, uBurn);
 
   // Apply damage / special weapon tint
-  col = min(col, vec3(1.25)) * uTint;
+  col = min(col, vec3(1.28)) * uTint;
 
   // Anti-aliased sphere edge blended with atmosphere
   float alpha = 1.0 - smoothstep(0.975, 1.0, r);
@@ -93,6 +105,8 @@ export class EarthGlobe {
         {
           uRotation: { type: '1f', value: this.rotation },
           uTint: { type: '3f', value: { x: 1, y: 1, z: 1 } },
+          uBurn: { type: '1f', value: 0 },
+          uDesaturate: { type: '1f', value: 0 },
         }
       );
       this.shader = scene.add
@@ -129,5 +143,23 @@ export class EarthGlobe {
     } else if (this.fallbackSprite) {
       this.fallbackSprite.clearTint();
     }
+  }
+
+  setCollapseVisual(burn: number, desaturate: number): void {
+    const b = Phaser.Math.Clamp(burn, 0, 1);
+    const d = Phaser.Math.Clamp(desaturate, 0, 1);
+    if (this.shader) {
+      this.shader.setUniform('uBurn.value', b);
+      this.shader.setUniform('uDesaturate.value', d);
+    } else if (this.fallbackSprite) {
+      if (b > 0.3) this.fallbackSprite.setTint(0xff3b30);
+      else if (d > 0.3) this.fallbackSprite.setTint(0x6b7280);
+      else this.fallbackSprite.clearTint();
+    }
+  }
+
+  resetVisual(): void {
+    this.clearTint();
+    this.setCollapseVisual(0, 0);
   }
 }

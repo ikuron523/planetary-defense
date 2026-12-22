@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
 import {
   BGM_CYCLES_PER_TRACK,
+  BGM_FADE_IN_MS,
+  BGM_FADE_OUT_MS,
+  BGM_GAMEOVER,
   BGM_TRACKS,
   BGM_VOLUME,
   CENTER_X,
@@ -18,6 +21,7 @@ import {
   EARTH_SHOT_MAX_AMMO,
   EARTH_SHOT_MAX_OVERFLOW_SCORE,
   EARTH_SHOT_WAVE_SPEED,
+  GAMEOVER_SEQUENCE_DURATION,
   GAME_SIZE,
   GIANT_METEOR_SIZE,
   KNOCK_ARC_HALF_ANGLE,
@@ -143,6 +147,8 @@ export class GameScene extends Phaser.Scene {
   private hitstopTimer = 0;
   private paused = false;
   private gameOver = false;
+  private gameOverPhase: 'none' | 'dying' | 'shown' = 'none';
+  private gameOverSequenceTimer = 0;
   private gameOverInputDelay = 0;
   private stats = {
     annihilations: 0,
@@ -155,6 +161,8 @@ export class GameScene extends Phaser.Scene {
 
   // Audio
   private bgm: Phaser.Sound.BaseSound | null = null;
+  private fadingOutBgm: Phaser.Sound.BaseSound | null = null;
+  private bgmFadeTween: Phaser.Tweens.Tween | null = null;
   private currentBgmKey: string | null = null;
 
   // Input keys
@@ -200,6 +208,9 @@ export class GameScene extends Phaser.Scene {
       if (!this.cache.audio.exists(track.key)) {
         this.load.audio(track.key, track.path);
       }
+    }
+    if (!this.cache.audio.exists(BGM_GAMEOVER.key)) {
+      this.load.audio(BGM_GAMEOVER.key, BGM_GAMEOVER.path);
     }
   }
 
@@ -330,8 +341,8 @@ export class GameScene extends Phaser.Scene {
       .setDepth(19)
       .setVisible(false);
 
-    // Game Over overlay
-    const backdrop = this.add.rectangle(CENTER_X, CENTER_Y, GAME_SIZE, GAME_SIZE, 0x050814, 0.72);
+    // Game Over overlay (semi-transparent so the dead gray Earth stays visible behind)
+    const backdrop = this.add.rectangle(CENTER_X, CENTER_Y, GAME_SIZE, GAME_SIZE, 0x050814, 0.56);
     const title = this.add
       .text(CENTER_X, CENTER_Y - 80, 'GAME OVER', {
         fontFamily: 'monospace',
@@ -394,6 +405,8 @@ export class GameScene extends Phaser.Scene {
     this.time.paused = false;
     this.tweens.resumeAll();
     this.gameOver = false;
+    this.gameOverPhase = 'none';
+    this.gameOverSequenceTimer = 0;
     this.gameOverInputDelay = 0;
     this.stats = {
       annihilations: 0,
@@ -404,9 +417,9 @@ export class GameScene extends Phaser.Scene {
       deflected: 0,
     };
 
-    this.earthGlobe.clearTint();
+    this.earthGlobe.resetVisual();
     this.pauseContainer.setVisible(false);
-    this.gameOverContainer.setVisible(false);
+    this.gameOverContainer.setVisible(false).setAlpha(1);
     this.updateShipTransform();
     this.updateHud();
     this.playBgmForCycle(this.cycle, true);
@@ -419,20 +432,13 @@ export class GameScene extends Phaser.Scene {
   update(_time: number, deltaMs: number): void {
     const dt = Math.min(deltaMs / 1000, 0.05);
 
-    if (this.gameOver) {
-      this.gameOverInputDelay = Math.max(0, this.gameOverInputDelay - dt);
-      if (
-        this.gameOverInputDelay <= 0 &&
-        (Phaser.Input.Keyboard.JustDown(this.keys.r) ||
-          Phaser.Input.Keyboard.JustDown(this.keys.enter))
-      ) {
-        this.scene.start('TitleScene');
-      }
-      return;
-    }
-
     if (Phaser.Input.Keyboard.JustDown(this.keys.m)) {
       this.sound.mute = !this.sound.mute;
+    }
+
+    if (this.gameOver) {
+      this.updateGameOverSequence(dt);
+      return;
     }
 
     if (Phaser.Input.Keyboard.JustDown(this.keys.p)) {
@@ -599,9 +605,11 @@ export class GameScene extends Phaser.Scene {
     if (this.paused) {
       this.tweens.pauseAll();
       this.bgm?.pause();
+      this.fadingOutBgm?.pause();
     } else {
       this.tweens.resumeAll();
       this.bgm?.resume();
+      this.fadingOutBgm?.resume();
     }
     this.pauseContainer.setVisible(this.paused);
   }
@@ -612,27 +620,91 @@ export class GameScene extends Phaser.Scene {
     const trackKey = BGM_TRACKS[trackIdx].key;
     if (!this.cache.audio.exists(trackKey)) return;
 
-    if (!forceRestart && this.currentBgmKey === trackKey && this.bgm?.isPlaying) {
+    if (!forceRestart && this.currentBgmKey === trackKey && (this.bgm?.isPlaying || this.fadingOutBgm)) {
+      return;
+    }
+
+    // Smoothly fade out current BGM and fade in the next track on cycle transitions
+    if (!forceRestart && this.bgm && this.bgm.isPlaying) {
+      if (this.bgmFadeTween) {
+        this.bgmFadeTween.stop();
+        this.bgmFadeTween = null;
+      }
+      if (this.fadingOutBgm) {
+        this.fadingOutBgm.stop();
+        this.fadingOutBgm.destroy();
+        this.fadingOutBgm = null;
+      }
+
+      const oldBgm = this.bgm;
+      this.bgm = null;
+      this.fadingOutBgm = oldBgm;
+      this.currentBgmKey = trackKey;
+
+      this.bgmFadeTween = this.tweens.add({
+        targets: oldBgm,
+        volume: 0,
+        duration: BGM_FADE_OUT_MS,
+        ease: 'Sine.easeOut',
+        onComplete: () => {
+          oldBgm.stop();
+          oldBgm.destroy();
+          if (this.fadingOutBgm === oldBgm) {
+            this.fadingOutBgm = null;
+          }
+          this.bgmFadeTween = null;
+
+          if (!this.gameOver && this.currentBgmKey === trackKey) {
+            this.startBgmTrack(trackKey, true);
+          }
+        },
+      });
       return;
     }
 
     this.stopBgm();
     this.currentBgmKey = trackKey;
-    const sound = this.sound.add(trackKey, { loop: true, volume: BGM_VOLUME });
+    this.startBgmTrack(trackKey, false);
+  }
+
+  private startBgmTrack(trackKey: string, fadeIn: boolean): void {
+    const startVol = fadeIn ? 0 : BGM_VOLUME;
+    const sound = this.sound.add(trackKey, { loop: true, volume: startVol });
     this.bgm = sound;
 
-    if (this.sound.locked) {
-      this.sound.once(Phaser.Sound.Events.UNLOCKED, () => {
-        if (this.bgm === sound && !this.gameOver && !this.paused) {
-          sound.play();
-        }
-      });
-    } else {
+    const beginPlay = () => {
+      if (this.bgm !== sound || this.gameOver || this.paused) return;
       sound.play();
+      if (fadeIn) {
+        this.bgmFadeTween = this.tweens.add({
+          targets: sound,
+          volume: BGM_VOLUME,
+          duration: BGM_FADE_IN_MS,
+          ease: 'Sine.easeIn',
+          onComplete: () => {
+            this.bgmFadeTween = null;
+          },
+        });
+      }
+    };
+
+    if (this.sound.locked) {
+      this.sound.once(Phaser.Sound.Events.UNLOCKED, beginPlay);
+    } else {
+      beginPlay();
     }
   }
 
   private stopBgm(): void {
+    if (this.bgmFadeTween) {
+      this.bgmFadeTween.stop();
+      this.bgmFadeTween = null;
+    }
+    if (this.fadingOutBgm) {
+      this.fadingOutBgm.stop();
+      this.fadingOutBgm.destroy();
+      this.fadingOutBgm = null;
+    }
     if (this.bgm) {
       this.bgm.stop();
       this.bgm.destroy();
@@ -1250,9 +1322,76 @@ export class GameScene extends Phaser.Scene {
 
   private triggerGameOver(): void {
     this.gameOver = true;
-    this.gameOverInputDelay = 0.4;
+    this.gameOverPhase = 'dying';
+    this.gameOverSequenceTimer = 0;
+    this.isCharging = false;
+    this.chargeAmount = 0;
+
     this.stopBgm();
-    this.earthGlobe.setTint(0x7f1d1d);
+    this.earthGlobe.clearTint();
+    this.cameras.main.shake(450, 0.012);
+    this.shockwaves.push({
+      x: CENTER_X,
+      y: CENTER_Y,
+      radius: EARTH_RADIUS * 0.8,
+      maxRadius: EARTH_RADIUS * 4.5,
+      color: 0xff3b30,
+      alpha: 1,
+      lineWidth: 5,
+    });
+    this.spawnBurst(CENTER_X, CENTER_Y, 0xff5252, 32);
+  }
+
+  private updateGameOverSequence(dt: number): void {
+    if (this.gameOverPhase === 'dying') {
+      this.gameOverSequenceTimer += dt;
+      const burnPeakTime = 1.2;
+      const coolDuration = GAMEOVER_SEQUENCE_DURATION - burnPeakTime;
+
+      let burn = 0;
+      let desaturate = 0;
+      let rotFactor = 0;
+
+      if (this.gameOverSequenceTimer < burnPeakTime) {
+        const p = this.gameOverSequenceTimer / burnPeakTime;
+        burn = Math.sin(p * (Math.PI / 2));
+        desaturate = 0;
+        rotFactor = Math.max(0.2, 1 - p * 0.8);
+      } else {
+        const p = Math.min(1, (this.gameOverSequenceTimer - burnPeakTime) / coolDuration);
+        burn = 1 - p;
+        desaturate = p;
+        rotFactor = Math.max(0, 0.2 * (1 - p));
+      }
+
+      this.earthGlobe.setCollapseVisual(burn, desaturate);
+      this.earthGlobe.update(dt, rotFactor);
+      this.updateEffects(dt);
+      this.renderEffects();
+
+      if (this.gameOverSequenceTimer >= GAMEOVER_SEQUENCE_DURATION) {
+        this.showGameOverOverlay();
+      }
+      return;
+    }
+
+    if (this.gameOverPhase === 'shown') {
+      this.gameOverInputDelay = Math.max(0, this.gameOverInputDelay - dt);
+      if (
+        this.gameOverInputDelay <= 0 &&
+        (Phaser.Input.Keyboard.JustDown(this.keys.r) ||
+          Phaser.Input.Keyboard.JustDown(this.keys.enter))
+      ) {
+        this.scene.start('TitleScene');
+      }
+    }
+  }
+
+  private showGameOverOverlay(): void {
+    this.gameOverPhase = 'shown';
+    this.gameOverInputDelay = 0.4;
+    this.earthGlobe.setCollapseVisual(0, 1);
+
     const secs = Math.floor(this.elapsedTime);
     this.gameOverDetailText.setText(
       [
@@ -1261,7 +1400,22 @@ export class GameScene extends Phaser.Scene {
         `DEFLECTED: ${this.stats.deflected}   MERGES: ${this.stats.merges}`,
       ].join('\n')
     );
-    this.gameOverContainer.setVisible(true);
+
+    this.gameOverContainer.setAlpha(0).setVisible(true);
+    this.tweens.add({
+      targets: this.gameOverContainer,
+      alpha: 1,
+      duration: 450,
+      ease: 'Sine.easeOut',
+    });
+
+    if (this.cache.audio.exists(BGM_GAMEOVER.key)) {
+      this.stopBgm();
+      this.currentBgmKey = BGM_GAMEOVER.key;
+      const goSound = this.sound.add(BGM_GAMEOVER.key, { loop: true, volume: BGM_VOLUME });
+      this.bgm = goSound;
+      goSound.play();
+    }
   }
 
   private spawnBurst(x: number, y: number, color: number, count: number): void {

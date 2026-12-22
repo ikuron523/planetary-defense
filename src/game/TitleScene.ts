@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import {
+  BGM_GAMEOVER,
   BGM_TRACKS,
   CENTER_X,
   CENTER_Y,
@@ -38,6 +39,9 @@ export class TitleScene extends Phaser.Scene {
       if (!this.cache.audio.exists(track.key)) {
         this.load.audio(track.key, track.path);
       }
+    }
+    if (!this.cache.audio.exists(BGM_GAMEOVER.key)) {
+      this.load.audio(BGM_GAMEOVER.key, BGM_GAMEOVER.path);
     }
   }
 
