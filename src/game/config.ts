@@ -119,7 +119,9 @@ export const BGM_TRACKS: ReadonlyArray<{ key: string; path: string }> = [
 ];
 export const BGM_CYCLES_PER_TRACK = 1; // Cycle 1: bgm-1, Cycle 2: bgm-2, Cycle 3: bgm-3, Cycle 4: bgm-1...
 export const BGM_GAMEOVER = { key: 'bgm-gameover', path: 'assets/gameover.mp3' } as const;
+export const SFX_ANNIHILATE = { key: 'sfx-annihilate', path: 'assets/annihilate.mp3' } as const;
 export const BGM_VOLUME = 0.45;
+export const SFX_VOLUME = 0.75;
 export const BGM_FADE_OUT_MS = 1000;
 export const BGM_FADE_IN_MS = 600;
 export const GAMEOVER_SEQUENCE_DURATION = 2.6; // seconds for red burn -> ash gray collapse

@@ -7,6 +7,7 @@ import {
   EARTH_RADIUS,
   GAME_SIZE,
   PLAYFIELD_RADIUS,
+  SFX_ANNIHILATE,
   SHIP_DISPLAY_SIZE,
   SHIP_ORBIT_RADIUS,
 } from './config';
@@ -42,6 +43,9 @@ export class TitleScene extends Phaser.Scene {
     }
     if (!this.cache.audio.exists(BGM_GAMEOVER.key)) {
       this.load.audio(BGM_GAMEOVER.key, BGM_GAMEOVER.path);
+    }
+    if (!this.cache.audio.exists(SFX_ANNIHILATE.key)) {
+      this.load.audio(SFX_ANNIHILATE.key, SFX_ANNIHILATE.path);
     }
   }
 

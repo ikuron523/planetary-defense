@@ -11,6 +11,8 @@ import {
   METEOR_SPECS,
   MeteorSize,
   PLAYFIELD_RADIUS,
+  SFX_ANNIHILATE,
+  SFX_VOLUME,
   SHIP_DISPLAY_SIZE,
   SHIP_ORBIT_RADIUS,
   WAVE_LEVEL_DURATION,
@@ -22,6 +24,7 @@ import { createPlaceholderTextures } from './textures';
 interface DemoStep {
   title: string;
   body: string;
+  hasSoundPreview?: boolean;
   isRealWorld?: boolean;
 }
 
@@ -58,8 +61,9 @@ const DEMO_STEPS: DemoStep[] = [
     title: '5 / 7  —  SPECIAL: EARTH PULSE',
     body:
       `Press [Enter] to fire a 360° full-power shockwave from Earth, repelling everything!\n` +
-      `Starts with ${EARTH_SHOT_INITIAL_AMMO} charges (max ${EARTH_SHOT_MAX_AMMO}).\n` +
-      'Cause an ANNIHILATION using your Knock Shot to earn +1 Earth Pulse!',
+      `Starts with ${EARTH_SHOT_INITIAL_AMMO} charges (max ${EARTH_SHOT_MAX_AMMO}). Knock-shot ANNIHILATION adds +1 charge\n` +
+      'and plays a notification sound so you notice even in the heat of battle!',
+    hasSoundPreview: true,
   },
   {
     title: '6 / 7  —  EARTH HP & WAVE CYCLES',
@@ -95,6 +99,7 @@ export class DemoScene extends Phaser.Scene {
   private bodyText!: Phaser.GameObjects.Text;
   private prevBtn!: Phaser.GameObjects.Container;
   private nextBtnText!: Phaser.GameObjects.Text;
+  private sfxBtnContainer!: Phaser.GameObjects.Container;
   private esaBtnContainer!: Phaser.GameObjects.Container;
 
   // Dynamic sprites recreated per step
@@ -117,6 +122,9 @@ export class DemoScene extends Phaser.Scene {
       if (!this.textures.exists(key)) {
         this.load.image(key, `assets/${key}.png`);
       }
+    }
+    if (!this.cache.audio.exists(SFX_ANNIHILATE.key)) {
+      this.load.audio(SFX_ANNIHILATE.key, SFX_ANNIHILATE.path);
     }
   }
 
@@ -211,6 +219,23 @@ export class DemoScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(19);
+
+    // Optional sound preview button (visible only on Step 5)
+    this.sfxBtnContainer = this.createButton(
+      CENTER_X,
+      cardY + 34,
+      320,
+      34,
+      '▶  Play +1 Earth Pulse Sound',
+      0x0f3b5c,
+      0x38f9d7,
+      () => {
+        if (this.cache.audio.exists(SFX_ANNIHILATE.key)) {
+          this.sound.play(SFX_ANNIHILATE.key, { volume: SFX_VOLUME });
+        }
+      }
+    );
+    this.sfxBtnContainer.setVisible(false);
 
     // Optional ESA link button (visible only on Step 7)
     this.esaBtnContainer = this.createButton(
@@ -360,8 +385,10 @@ export class DemoScene extends Phaser.Scene {
     this.bodyText.setText(step.body);
     this.prevBtn.setVisible(idx > 0);
     this.nextBtnText.setText(idx === DEMO_STEPS.length - 1 ? 'FINISH  ▶' : 'NEXT  ▶');
+    this.sfxBtnContainer.setVisible(Boolean(step.hasSoundPreview));
     this.esaBtnContainer.setVisible(Boolean(step.isRealWorld));
-    this.bodyText.setY(step.isRealWorld ? GAME_SIZE - 166 : GAME_SIZE - 156);
+    const hasActionBtn = Boolean(step.isRealWorld || step.hasSoundPreview);
+    this.bodyText.setY(hasActionBtn ? GAME_SIZE - 166 : GAME_SIZE - 156);
 
     const cy = this.stageY;
 

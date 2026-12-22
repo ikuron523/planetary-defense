@@ -42,6 +42,8 @@ import {
   MeteorSize,
   PLAYFIELD_RADIUS,
   SAME_SIZE_ANNIHILATE_SPEED,
+  SFX_ANNIHILATE,
+  SFX_VOLUME,
   SHIP_DISPLAY_SIZE,
   SHIP_ORBIT_RADIUS,
   SHIP_ORBIT_SPEED,
@@ -211,6 +213,9 @@ export class GameScene extends Phaser.Scene {
     }
     if (!this.cache.audio.exists(BGM_GAMEOVER.key)) {
       this.load.audio(BGM_GAMEOVER.key, BGM_GAMEOVER.path);
+    }
+    if (!this.cache.audio.exists(SFX_ANNIHILATE.key)) {
+      this.load.audio(SFX_ANNIHILATE.key, SFX_ANNIHILATE.path);
     }
   }
 
@@ -1113,6 +1118,9 @@ export class GameScene extends Phaser.Scene {
               if (this.stats.playerAnnihilations % EARTH_SHOT_ANNIHILATIONS_PER_BONUS === 0) {
                 if (this.earthShotAmmo < EARTH_SHOT_MAX_AMMO) {
                   this.earthShotAmmo++;
+                  if (this.cache.audio.exists(SFX_ANNIHILATE.key)) {
+                    this.sound.play(SFX_ANNIHILATE.key, { volume: SFX_VOLUME });
+                  }
                   this.spawnFloatingText(
                     CENTER_X,
                     CENTER_Y - EARTH_RADIUS - 36,
