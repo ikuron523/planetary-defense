@@ -5,7 +5,8 @@ A browser-based 2D arcade space defense game built with **Phaser 3**, **TypeScri
 Pilot an orbital defense ship around a rotating Earth, charge your **Knock Shot** to deflect incoming meteors, and slam meteors into each other like cosmic billiards to trigger chain **Annihilations**!
 
 > **Play Online (GitHub Pages):**  
-> `https://<your-username>.github.io/planetarydefense/` *(update with your GitHub Pages URL after deploying)*
+You can play the game here:
+> [https://ikuron523.github.io/planetary-defense/](https://ikuron523.github.io/planetary-defense/)
 
 An interactive **How to Play (Demo)** mode with live animated demonstrations is included directly on the title screen.
 
